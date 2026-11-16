@@ -98,6 +98,7 @@ When an administrator registers a blood bank, only its identity, location, conta
 
 ## Notes
 
+- Login sessions are scoped to the current browser tab and are cleared when the tab closes. The app also verifies the saved session with the backend when a page loads; if the server is unavailable or the session is no longer valid, it clears the session and returns to the home page.
 - The existing `blood_bridge.db` SQLite file is not used by this backend and is left untouched. Existing data in that file is not automatically copied to MySQL.
 - If startup reports a connection error, check the MySQL service, username/password, port, and database name. If it reports missing tables, execute the SQL schema script in Workbench.
 - For a MySQL password containing special characters, the individual `MYSQL_*` settings above avoid URL-encoding issues.

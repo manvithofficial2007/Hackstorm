@@ -150,7 +150,12 @@ function initPasswordToggle(inputId, toggleId) {
 // ---------------------------------------------------------------------------
 
 /** Update the navbar to reflect logged-in / logged-out state. */
-function updateNavbarAuth() {
+async function updateNavbarAuth() {
+  if (isLoggedIn() && !(await validateSession())) {
+    showLoggedOutNavbar();
+    return;
+  }
+
   const user = getCurrentUser();
   const loginLinks = document.querySelectorAll('.nav-login');
   const signupLinks = document.querySelectorAll('.nav-signup');
@@ -158,9 +163,7 @@ function updateNavbarAuth() {
   const userNameElements = document.querySelectorAll('.nav-user-name');
 
   if (!user) {
-    loginLinks.forEach(link => { link.style.display = ''; });
-    signupLinks.forEach(link => { link.style.display = ''; });
-    userMenus.forEach(menu => { menu.style.display = 'none'; });
+    showLoggedOutNavbar();
     return;
   }
 
@@ -177,6 +180,12 @@ function updateNavbarAuth() {
   });
 }
 
+function showLoggedOutNavbar() {
+  document.querySelectorAll('.nav-login').forEach(link => { link.style.display = ''; });
+  document.querySelectorAll('.nav-signup').forEach(link => { link.style.display = ''; });
+  document.querySelectorAll('.nav-user-menu').forEach(menu => { menu.style.display = 'none'; });
+}
+
 function getDashboardUrl(role) {
   const dashboards = {
     requester: 'requester-dashboard.html',
@@ -191,18 +200,28 @@ function getDashboardUrl(role) {
 // Route guards
 // ---------------------------------------------------------------------------
 
-/** Redirect to login if not logged in. */
-function requireAuth(redirectTo = 'login.html') {
+/** Redirect home unless the current backend session is valid for this role. */
+async function requireAuth(expectedRole = null) {
   if (!isLoggedIn()) {
-    window.location.href = redirectTo;
+    clearSession();
+    redirectHome();
     return false;
   }
+
+  if (!(await validateSession())) return false;
+  const user = getCurrentUser();
+  if (expectedRole && user?.role !== expectedRole) {
+    clearSession();
+    redirectHome();
+    return false;
+  }
+
   return true;
 }
 
 /** Redirect dashboard if already logged in. */
-function redirectIfLoggedIn(role) {
-  if (!isLoggedIn()) return;
+async function redirectIfLoggedIn(role) {
+  if (!isLoggedIn() || !(await validateSession())) return;
   const user = getCurrentUser();
   window.location.href = getDashboardUrl(user?.role);
 }

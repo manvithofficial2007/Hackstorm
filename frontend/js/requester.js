@@ -12,6 +12,7 @@ function statusBadge(status) {
   const map = {
     pending:   '<span class="badge badge-pending">Pending</span>',
     accepted:  '<span class="badge badge-accepted">Accepted</span>',
+    completed: '<span class="badge badge-accepted">Completed</span>',
     cancelled: '<span class="badge badge-cancelled">Cancelled</span>',
   };
   return map[status] || `<span class="badge">${escHtml(status)}</span>`;
@@ -21,10 +22,12 @@ function statusBadge(status) {
 let _allRequests   = [];
 let _cancelTarget  = null;
 let _currentRequest = null; // used by blood-request.html step 2
+let _detailsRequestId = null;
 
 // ── Dashboard page ─────────────────────────────────────────
-function initRequesterDashboard() {
+async function initRequesterDashboard() {
   if (!document.getElementById('requests-tbody')) return;
+  if (!(await requireAuth('requester'))) return;
 
   const user = getCurrentUser();
   if (user) {
@@ -35,39 +38,40 @@ function initRequesterDashboard() {
   }
 
   loadRequests();
+  window.setInterval(() => loadRequests(true), 10000);
 }
 
-async function loadRequests() {
+async function loadRequests(silent = false) {
   const result = await apiGetMyRequests();
   const loading   = document.getElementById('table-loading');
-  const container = document.getElementById('table-container');
-  const empty     = document.getElementById('requests-empty');
 
   if (loading) loading.style.display = 'none';
 
   if (!result.ok) {
-    showToast('Failed to load requests.', 'error');
+    if (!silent) showToast(result.data?.message || 'Failed to load requests.', 'error');
     return;
   }
 
   _allRequests = result.data;
   renderStats(_allRequests);
-  renderRequestsTable(_allRequests);
+  filterRequests();
 
-  const hasRows = _allRequests.length > 0;
-  if (container) container.style.display = hasRows ? 'block' : 'none';
-  if (empty)     empty.style.display     = hasRows ? 'none'  : 'block';
+  if (_detailsRequestId && document.getElementById('details-modal')?.classList.contains('open')) {
+    viewRequestDetails(_detailsRequestId);
+  }
 }
 
 function renderStats(requests) {
   const total     = requests.length;
   const pending   = requests.filter(r => r.status === 'pending').length;
   const accepted  = requests.filter(r => r.status === 'accepted').length;
+  const completed = requests.filter(r => r.status === 'completed').length;
   const cancelled = requests.filter(r => r.status === 'cancelled').length;
 
   setText('stat-total',     total);
   setText('stat-pending',   pending);
   setText('stat-accepted',  accepted);
+  setText('stat-completed', completed);
   setText('stat-cancelled', cancelled);
 }
 
@@ -121,9 +125,23 @@ function filterRequests() {
 function viewRequestDetails(id) {
   const req = _allRequests.find(r => r.id === id);
   if (!req) return;
+  _detailsRequestId = id;
 
   const body = document.getElementById('details-modal-body');
   if (body) {
+    const donor = req.accepted_donor;
+    const donorDetails = donor && ['accepted', 'completed'].includes(req.status)
+      ? `
+        <div style="grid-column:1/-1; margin-top:8px; padding-top:12px; border-top:1px solid var(--color-border);">
+          <strong>Accepted donor</strong>
+          <div style="margin-top:8px;">Name: ${escHtml(donor.name)}</div>
+          <div>Blood group: ${escHtml(donor.blood_group)}</div>
+          <div>Age: ${escHtml(donor.age)}</div>
+          <div>City: ${escHtml(donor.city || '—')}</div>
+          <div>Contact: <a href="tel:${escHtml(donor.phone)}">${escHtml(donor.phone)}</a></div>
+          <div>Accepted at: ${escHtml(formatRequestDateTime(req.accepted_at))}</div>
+        </div>`
+      : '';
     body.innerHTML = `
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px 24px; font-size:14px;">
         <div><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted);">Patient</span><div style="margin-top:4px;font-weight:600;">${escHtml(req.patient)}, Age ${escHtml(req.age)}</div></div>
@@ -133,13 +151,22 @@ function viewRequestDetails(id) {
         <div><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted);">Hospital</span><div style="margin-top:4px;font-weight:600;">${escHtml(req.hospital)}</div></div>
         <div><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted);">City</span><div style="margin-top:4px;">${escHtml(req.city || '—')}</div></div>
         <div><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted);">Date</span><div style="margin-top:4px;">${escHtml(req.date)}</div></div>
+        <div><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted);">Urgency</span><div style="margin-top:4px;">${escHtml(req.urgency)}</div></div>
+        ${donorDetails}
       </div>`;
   }
   document.getElementById('details-modal')?.classList.add('open');
 }
 
 function closeDetailsModal() {
+  _detailsRequestId = null;
   document.getElementById('details-modal')?.classList.remove('open');
+}
+
+function formatRequestDateTime(value) {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
 }
 
 // ── Cancel modal ───────────────────────────────────────────
@@ -167,12 +194,8 @@ async function confirmCancel() {
   }
 
   // Update local state
-  const req = _allRequests.find(r => r.id === _cancelTarget);
-  if (req) req.status = 'cancelled';
-
   closeCancelModal();
-  renderStats(_allRequests);
-  renderRequestsTable(_allRequests);
+  await loadRequests(true);
   showToast('Request cancelled.', 'success');
 }
 
@@ -345,7 +368,8 @@ async function handleNotifySubmit(e) {
 }
 
 // ── Init on page load ──────────────────────────────────────
-document.addEventListener('DOMContentLoaded', () => {
-  initRequesterDashboard();
+document.addEventListener('DOMContentLoaded', async () => {
+  await initRequesterDashboard();
+  if (document.getElementById('blood-request-form') && !(await requireAuth('requester'))) return;
   initBloodRequestForm();
 });

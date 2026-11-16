@@ -220,7 +220,9 @@ function setText(id, val) {
 }
 
 // ── Init ───────────────────────────────────────────────────
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+  if (!(await requireAuth('blood_bank'))) return;
+
   // Show date
   const dateEl = document.getElementById('bb-date');
   if (dateEl) dateEl.textContent = new Date().toLocaleDateString('en-IN', {

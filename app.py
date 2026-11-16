@@ -360,21 +360,51 @@ def serialize_user(user):
     }
 
 
-def serialize_request(record):
-    return {
+def serialize_request(record, viewer_role=None, viewer_user_id=None):
+    payload = {
         "id": record.request_id,
-        "patient": record.patient_name,
-        "age": record.patient_age,
         "blood_group": record.blood_group,
         "units": record.required_units,
         "hospital": record.hospital_name,
         "city": record.city,
-        "pincode": record.pincode,
         "urgency": record.urgency,
         "status": record.request_status,
         "date": record.created_at.date().isoformat() if record.created_at else None,
-        "accepted_donor_id": record.accepted_donor_id,
+        "accepted_at": record.accepted_at.isoformat(timespec="seconds") + "Z"
+        if record.accepted_at
+        else None,
     }
+    accepted_donor = record.accepted_donor
+    assigned_donor_view = (
+        viewer_role == "donor"
+        and viewer_user_id is not None
+        and accepted_donor is not None
+        and accepted_donor.user_id == viewer_user_id
+    )
+    requester_view = viewer_role == "requester"
+    admin_view = viewer_role == "admin"
+
+    if requester_view or admin_view or assigned_donor_view:
+        payload.update(patient=record.patient_name, age=record.patient_age)
+
+    if accepted_donor and record.request_status in {"accepted", "completed"}:
+        if requester_view or admin_view:
+            donor_user = accepted_donor.user
+            payload["accepted_donor"] = {
+                "name": donor_user.full_name,
+                "blood_group": accepted_donor.blood_group,
+                "age": accepted_donor.age,
+                "city": donor_user.city or "",
+                "phone": donor_user.phone_number,
+            }
+        if assigned_donor_view or admin_view:
+            requester_user = record.requester.user
+            payload["requester"] = {
+                "name": requester_user.full_name,
+                "phone": requester_user.phone_number,
+            }
+
+    return payload
 
 
 def serialize_bank_stock(stock):
@@ -577,12 +607,27 @@ def donor_availability():
 @app.get("/api/donors/incoming-requests")
 @roles_required("donor")
 def donor_incoming_requests():
+    user = current_user()
+    donor = DonorDetails.query.filter_by(user_id=user.user_id).first()
+    if donor is None:
+        return jsonify(message="Donor profile not found."), 404
+    if donor.availability_status != "available" or not donor_is_eligible(donor):
+        return jsonify([])
+
     records = (
-        BloodRequest.query.filter_by(request_status="pending")
+        BloodRequest.query.filter_by(
+            request_status="pending",
+            blood_group=donor.blood_group,
+        )
         .order_by(BloodRequest.created_at.desc())
         .all()
     )
-    return jsonify([serialize_request(record) for record in records])
+    return jsonify(
+        [
+            serialize_request(record, viewer_role="donor", viewer_user_id=user.user_id)
+            for record in records
+        ]
+    )
 
 
 @app.post("/api/blood-requests")
@@ -628,7 +673,10 @@ def create_blood_request():
         db.session.rollback()
         app.logger.exception("Failed to save blood request to MySQL")
         return jsonify(message="Could not save blood request to MySQL."), 500
-    return jsonify(message="Blood request created successfully.", request=serialize_request(record)), 201
+    return jsonify(
+        message="Blood request created successfully.",
+        request=serialize_request(record, viewer_role="requester", viewer_user_id=user.user_id),
+    ), 201
 
 
 @app.get("/api/blood-requests/mine")
@@ -637,6 +685,8 @@ def my_requests():
     user = current_user()
     if user is None:
         return jsonify(message="User not found."), 401
+    if user.account_status != "active":
+        return jsonify(message="Your account is inactive."), 403
     if user.role == "requester":
         requester = RequesterDetails.query.filter_by(user_id=user.user_id).first()
         records = (
@@ -656,7 +706,12 @@ def my_requests():
     else:
         return jsonify(message="You are not authorized to access these requests."), 403
     records.sort(key=lambda item: item.created_at, reverse=True)
-    return jsonify([serialize_request(record) for record in records])
+    return jsonify(
+        [
+            serialize_request(record, viewer_role=user.role, viewer_user_id=user.user_id)
+            for record in records
+        ]
+    )
 
 
 @app.post("/api/blood-requests/<int:request_id>/accept")
@@ -666,6 +721,8 @@ def accept_request(request_id):
     donor = DonorDetails.query.filter_by(user_id=user.user_id).first()
     if donor is None:
         return jsonify(message="Donor profile not found."), 404
+    if donor.availability_status != "available":
+        return jsonify(message="Mark yourself available before accepting a request."), 400
     if donor.age < 18 or not donor_is_eligible(donor):
         return jsonify(message=INELIGIBLE_MESSAGE), 400
 
@@ -678,23 +735,41 @@ def accept_request(request_id):
         return jsonify(message="Blood request not found."), 404
     if record.request_status != "pending":
         return jsonify(message="This request has already been accepted or is unavailable."), 409
+    if record.blood_group != donor.blood_group:
+        return jsonify(message="This request does not match your blood group."), 403
 
     record.request_status = "accepted"
     record.accepted_donor_id = donor.donor_id
     record.accepted_at = datetime.utcnow()
-    db.session.commit()
-    return jsonify(message="Request accepted successfully.", request=serialize_request(record))
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Failed to accept blood request")
+        return jsonify(message="Could not accept this blood request."), 500
+    return jsonify(
+        message="Request accepted successfully.",
+        request=serialize_request(record, viewer_role="donor", viewer_user_id=user.user_id),
+    )
 
 
 @app.patch("/api/blood-requests/<int:request_id>/cancel")
 @jwt_required()
 def cancel_request(request_id):
     user = current_user()
-    record = db.session.get(BloodRequest, request_id)
     if user is None:
         return jsonify(message="User not found."), 401
+    if user.account_status != "active":
+        return jsonify(message="Your account is inactive."), 403
+    record = db.session.execute(
+        db.select(BloodRequest)
+        .where(BloodRequest.request_id == request_id)
+        .with_for_update()
+    ).scalar_one_or_none()
     if record is None:
         return jsonify(message="Blood request not found."), 404
+    if user.role not in {"requester", "admin"}:
+        return jsonify(message="You cannot cancel this request."), 403
     requester = RequesterDetails.query.filter_by(user_id=user.user_id).first()
     if user.role != "admin" and (
         requester is None or requester.requester_id != record.requester_id
@@ -703,20 +778,36 @@ def cancel_request(request_id):
     if record.request_status != "pending":
         return jsonify(message="Only pending requests can be cancelled."), 409
     record.request_status = "cancelled"
-    db.session.commit()
-    return jsonify(message="Request cancelled successfully.", request=serialize_request(record))
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Failed to cancel blood request")
+        return jsonify(message="Could not cancel this blood request."), 500
+    return jsonify(
+        message="Request cancelled successfully.",
+        request=serialize_request(record, viewer_role=user.role, viewer_user_id=user.user_id),
+    )
 
 
 @app.patch("/api/blood-requests/<int:request_id>/complete")
 @jwt_required()
 def complete_request(request_id):
     user = current_user()
-    record = db.session.get(BloodRequest, request_id)
     if user is None:
         return jsonify(message="User not found."), 401
+    if user.account_status != "active":
+        return jsonify(message="Your account is inactive."), 403
+    if user.role not in {"donor", "admin"}:
+        return jsonify(message="You are not authorized to complete this request."), 403
+    record = db.session.execute(
+        db.select(BloodRequest)
+        .where(BloodRequest.request_id == request_id)
+        .with_for_update()
+    ).scalar_one_or_none()
     if record is None:
         return jsonify(message="Blood request not found."), 404
-    donor = DonorDetails.query.get(record.accepted_donor_id) if record.accepted_donor_id else None
+    donor = db.session.get(DonorDetails, record.accepted_donor_id) if record.accepted_donor_id else None
     if donor is None or record.request_status != "accepted":
         return jsonify(message="Only an accepted request can be marked completed."), 409
     if user.role != "admin" and (
@@ -736,8 +827,16 @@ def complete_request(request_id):
             hospital_name=record.hospital_name,
         )
     )
-    db.session.commit()
-    return jsonify(message="Donation completed.", request=serialize_request(record))
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Failed to complete blood request")
+        return jsonify(message="Could not complete this blood request."), 500
+    return jsonify(
+        message="Donation completed.",
+        request=serialize_request(record, viewer_role=user.role, viewer_user_id=user.user_id),
+    )
 
 
 @app.get("/api/admin/stats")
@@ -788,7 +887,7 @@ def admin_donors():
 @roles_required("admin")
 def admin_requests():
     records = BloodRequest.query.order_by(BloodRequest.created_at.desc()).all()
-    return jsonify([serialize_request(record) for record in records])
+    return jsonify([serialize_request(record, viewer_role="admin") for record in records])
 
 
 def bank_stock_query():

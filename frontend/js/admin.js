@@ -373,15 +373,11 @@ function setText(id, val) {
 }
 
 // ── Init ───────────────────────────────────────────────────
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   const adminDate = document.getElementById('admin-date');
   if (!adminDate) return;
 
-  const user = getCurrentUser();
-  if (!isLoggedIn() || user?.role !== 'admin') {
-    window.location.replace('admin-login.html');
-    return;
-  }
+  if (!(await requireAuth('admin'))) return;
 
   initAdminNav();
 

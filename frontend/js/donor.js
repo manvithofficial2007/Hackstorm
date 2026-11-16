@@ -157,10 +157,10 @@ async function handleDonorRegisterSubmit(e) {
 
 // ── Donor Dashboard ────────────────────────────────────────
 let _incomingRequests = [];
-let _acceptedIds      = new Set(); // track accepted request IDs this session
 
-function initDonorDashboard() {
+async function initDonorDashboard() {
   if (!document.getElementById('incoming-grid')) return;
+  if (!(await requireAuth('donor'))) return;
 
   const user = getCurrentUser();
   if (user) {
@@ -173,6 +173,10 @@ function initDonorDashboard() {
   loadDonorProfile();
   loadIncomingRequests();
   loadDonationHistory();
+  window.setInterval(() => {
+    loadIncomingRequests(true);
+    loadDonationHistory(true);
+  }, 10000);
 }
 
 async function loadDonorProfile() {
@@ -224,7 +228,7 @@ async function toggleAvailability(available) {
   showToast(available ? 'You are now available to donate.' : 'You are marked as unavailable.', 'success');
 }
 
-async function loadIncomingRequests() {
+async function loadIncomingRequests(silent = false) {
   const loading   = document.getElementById('incoming-loading');
   const container = document.getElementById('incoming-container');
   const empty     = document.getElementById('incoming-empty');
@@ -235,7 +239,7 @@ async function loadIncomingRequests() {
 
   if (loading)   loading.style.display   = 'none';
   if (!result.ok) {
-    showToast('Failed to load incoming requests.', 'error');
+    if (!silent) showToast(result.data?.message || 'Failed to load incoming requests.', 'error');
     return;
   }
 
@@ -243,6 +247,7 @@ async function loadIncomingRequests() {
   if (statPend) statPend.textContent = _incomingRequests.length;
 
   if (!_incomingRequests.length) {
+    if (grid) grid.innerHTML = '';
     if (empty)     empty.style.display     = 'block';
     if (container) container.style.display = 'none';
     return;
@@ -254,17 +259,16 @@ async function loadIncomingRequests() {
 }
 
 function renderIncomingCard(req) {
-  const alreadyAccepted = _acceptedIds.has(req.id);
   const urgencyBadge = req.urgency === 'high'
     ? '<span class="badge badge-critical">Urgent</span>'
-    : '<span class="badge badge-info">Normal</span>';
+    : `<span class="badge badge-info">${escHtml(req.urgency)}</span>`;
 
   return `
     <div class="request-card" id="req-card-${req.id}">
       <div class="request-card-header">
         <div>
-          <div style="font-size:15px; font-weight:700;">${escHtml(req.patient)}</div>
-          <div style="font-size:13px; color:var(--color-text-muted); margin-top:2px;">Age: ${escHtml(req.age)}</div>
+          <div style="font-size:15px; font-weight:700;">Blood request</div>
+          <div style="font-size:13px; color:var(--color-text-muted); margin-top:2px;">${escHtml(req.date)}</div>
         </div>
         <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
           <span class="blood-badge">${escHtml(req.blood_group)}</span>
@@ -273,15 +277,12 @@ function renderIncomingCard(req) {
       </div>
       <div class="request-card-body">
         <div class="request-info-row">🏥 <strong>${escHtml(req.hospital)}</strong></div>
-        <div class="request-info-row">📍 ${escHtml(req.city || req.pincode || '—')}</div>
+        <div class="request-info-row">📍 ${escHtml(req.city || '—')}</div>
         <div class="request-info-row">🩸 Units needed: <strong>${escHtml(req.units)}</strong></div>
-        <div class="request-info-row">📅 ${escHtml(req.date)}</div>
+        <div class="request-info-row">Urgency: <strong>${escHtml(req.urgency)}</strong></div>
       </div>
       <div class="request-card-footer">
-        ${alreadyAccepted
-          ? `<span class="badge badge-accepted" style="font-size:13px; padding:6px 14px;">✓ Accepted</span>`
-          : `<button class="btn btn-success btn-block" id="accept-btn-${req.id}" onclick="acceptRequest(${req.id})">Accept Request</button>`
-        }
+        <button class="btn btn-success btn-block" id="accept-btn-${req.id}" onclick="acceptRequest(${req.id})">Accept Request</button>
       </div>
     </div>`;
 }
@@ -296,11 +297,7 @@ async function acceptRequest(requestId) {
 
   if (!result.ok) {
     if (result.status === 409) {
-      // Already accepted by another donor
-      _acceptedIds.add(requestId); // prevent future clicks
-      btn.disabled  = true;
-      btn.textContent = 'No longer available';
-      btn.className = 'btn btn-ghost btn-block';
+      await Promise.all([loadIncomingRequests(true), loadDonationHistory(true)]);
       showToast('This request has already been accepted by another donor.', 'warning');
     } else {
       showToast(result.data?.message || 'Failed to accept request.', 'error');
@@ -308,38 +305,30 @@ async function acceptRequest(requestId) {
     return;
   }
 
-  // Success – update UI
-  _acceptedIds.add(requestId);
-  const footer = btn.closest('.request-card-footer');
-  if (footer) {
-    footer.innerHTML = `<span class="badge badge-accepted" style="font-size:13px; padding:6px 14px;">✓ Accepted</span>`;
-  }
-
-  // Update accepted stat counter
-  const statAccepted = document.getElementById('stat-accepted-req');
-  if (statAccepted) statAccepted.textContent = parseInt(statAccepted.textContent || '0', 10) + 1;
-
+  await Promise.all([loadIncomingRequests(true), loadDonationHistory(true)]);
   showToast('Request accepted! Please coordinate with the patient.', 'success');
 }
 
-async function loadDonationHistory() {
-  // For now, show accepted requests as history
+async function loadDonationHistory(silent = false) {
   const loading   = document.getElementById('history-loading');
   const container = document.getElementById('history-container');
   const empty     = document.getElementById('history-empty');
   const tbody     = document.getElementById('history-tbody');
 
-  // Reuse blood requests data as placeholder (would be separate endpoint in real API)
   const result = await apiGetMyRequests();
 
   if (loading) loading.style.display = 'none';
-  if (!result.ok) return;
+  if (!result.ok) {
+    if (!silent) showToast(result.data?.message || 'Failed to load your accepted requests.', 'error');
+    return;
+  }
 
-  const accepted = result.data.filter(r => r.status === 'accepted');
+  const accepted = result.data.filter(r => ['accepted', 'completed'].includes(r.status));
   const statAccepted = document.getElementById('stat-accepted-req');
   if (statAccepted) statAccepted.textContent = accepted.length;
 
   if (!accepted.length) {
+    if (tbody) tbody.innerHTML = '';
     if (empty)     empty.style.display     = 'block';
     if (container) container.style.display = 'none';
     return;
@@ -350,15 +339,46 @@ async function loadDonationHistory() {
   if (tbody) {
     tbody.innerHTML = accepted.map(req => `
       <tr>
-        <td><strong>${escHtml(req.patient)}</strong></td>
+        <td><strong>${escHtml(req.patient)}</strong><br/>
+          <span style="font-size:12px; color:var(--color-text-muted);">${escHtml(req.requester?.name || 'Requester')}</span>
+          ${req.requester?.phone ? `<br/><a href="tel:${escHtml(req.requester.phone)}">${escHtml(req.requester.phone)}</a>` : ''}
+        </td>
         <td><span class="blood-badge blood-badge-sm">${escHtml(req.blood_group)}</span></td>
         <td>${escHtml(req.units)}</td>
-        <td style="font-size:13px;">${escHtml(req.hospital)}</td>
-        <td style="font-size:13px; color:var(--color-text-muted);">${escHtml(req.date)}</td>
-        <td><span class="badge badge-accepted">Accepted</span></td>
+        <td style="font-size:13px;">${escHtml(req.hospital)}<br/><span style="color:var(--color-text-muted);">${escHtml(req.city)}</span></td>
+        <td style="font-size:13px; color:var(--color-text-muted);">${escHtml(formatDateTime(req.accepted_at))}</td>
+        <td>${requestStatusBadge(req.status)}</td>
+        <td>${req.status === 'accepted'
+          ? `<button class="btn btn-primary btn-sm" onclick="completeAcceptedRequest(${req.id})">Mark Completed</button>`
+          : '—'}</td>
       </tr>
     `).join('');
   }
+}
+
+function requestStatusBadge(status) {
+  const labels = {
+    accepted: '<span class="badge badge-accepted">Accepted</span>',
+    completed: '<span class="badge badge-info">Completed</span>',
+  };
+  return labels[status] || `<span class="badge">${escHtml(status)}</span>`;
+}
+
+function formatDateTime(value) {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
+}
+
+async function completeAcceptedRequest(requestId) {
+  const result = await apiCompleteRequest(requestId);
+  if (!result.ok) {
+    showToast(result.data?.message || 'Failed to update donation status.', 'error');
+    return;
+  }
+
+  await Promise.all([loadDonationHistory(true), loadDonorProfile()]);
+  showToast('Donation marked as completed.', 'success');
 }
 
 // ── Helpers ────────────────────────────────────────────────
@@ -370,9 +390,9 @@ function formatDate(dateStr) {
 }
 
 // ── Init ───────────────────────────────────────────────────
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   initPasswordToggle('dr-password', 'toggle-dr-password');
   initPasswordToggle('dr-confirm-password', 'toggle-dr-confirm-password');
   initDonorRegisterForm();
-  initDonorDashboard();
+  await initDonorDashboard();
 });

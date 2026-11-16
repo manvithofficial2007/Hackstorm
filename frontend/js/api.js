@@ -8,6 +8,10 @@
 // ---------------------------------------------------------------------------
 const API_BASE_URL = 'http://127.0.0.1:5000/api'; // Update when deploying
 
+// Remove sessions saved by older builds, which persisted across browser restarts.
+localStorage.removeItem('bb_token');
+localStorage.removeItem('bb_user');
+
 // ---------------------------------------------------------------------------
 // Low-level fetch wrapper
 // ---------------------------------------------------------------------------
@@ -19,7 +23,9 @@ const API_BASE_URL = 'http://127.0.0.1:5000/api'; // Update when deploying
  * @returns {Promise<{ok: boolean, status: number, data: any}>}
  */
 async function apiFetch(endpoint, options = {}) {
-  const token = localStorage.getItem('bb_token');
+  const token = endpoint === '/auth/login'
+    ? null
+    : sessionStorage.getItem('bb_token');
 
   const headers = {
     'Content-Type': 'application/json',
@@ -42,14 +48,8 @@ async function apiFetch(endpoint, options = {}) {
     }
 
     if (res.status === 401 && token) {
-      // Only redirect for an expired authenticated session, not a failed login attempt.
-      const user = getCurrentUser();
-      const loginPage = {
-        admin: 'admin-login.html',
-        blood_bank: 'blood-bank-login.html',
-      }[user?.role] || 'login.html';
       clearSession();
-      window.location.href = loginPage;
+      redirectHome();
     }
 
     return { ok: res.ok, status: res.status, data };
@@ -71,25 +71,60 @@ const apiDel  = (ep)       => apiFetch(ep, { method: 'DELETE' });
 // ---------------------------------------------------------------------------
 
 function saveSession(token, user) {
-  localStorage.setItem('bb_token', token);
-  localStorage.setItem('bb_user', JSON.stringify(user));
+  sessionStorage.setItem('bb_token', token);
+  sessionStorage.setItem('bb_user', JSON.stringify(user));
 }
 
 function clearSession() {
-  localStorage.removeItem('bb_token');
-  localStorage.removeItem('bb_user');
+  sessionStorage.removeItem('bb_token');
+  sessionStorage.removeItem('bb_user');
 }
 
 function getCurrentUser() {
   try {
-    return JSON.parse(localStorage.getItem('bb_user'));
+    return JSON.parse(sessionStorage.getItem('bb_user'));
   } catch {
     return null;
   }
 }
 
 function isLoggedIn() {
-  return !!localStorage.getItem('bb_token');
+  return !!sessionStorage.getItem('bb_token');
+}
+
+function redirectHome() {
+  const currentPage = window.location.pathname.split('/').pop();
+  if (currentPage !== '' && currentPage !== 'index.html') {
+    window.location.replace('index.html');
+  }
+}
+
+let _sessionValidationPromise = null;
+
+async function validateSession() {
+  const token = sessionStorage.getItem('bb_token');
+  if (!token) {
+    clearSession();
+    return false;
+  }
+
+  if (!_sessionValidationPromise) {
+    _sessionValidationPromise = (async () => {
+      const result = await apiGet('/auth/me');
+      if (!result.ok || sessionStorage.getItem('bb_token') !== token) {
+        clearSession();
+        redirectHome();
+        return false;
+      }
+
+      saveSession(token, result.data.user);
+      return true;
+    })().finally(() => {
+      _sessionValidationPromise = null;
+    });
+  }
+
+  return _sessionValidationPromise;
 }
 
 // ---------------------------------------------------------------------------
@@ -129,6 +164,10 @@ async function apiGetIncomingRequests() {
 
 async function apiAcceptRequest(requestId) {
   return apiPost(`/blood-requests/${requestId}/accept`, {});
+}
+
+async function apiCompleteRequest(requestId) {
+  return apiPatch(`/blood-requests/${requestId}/complete`, {});
 }
 
 /* Requester */

@@ -193,6 +193,7 @@ function renderBanksTable(banks) {
       <tr>
         <td style="color:var(--color-text-muted); font-size:13px;">${i + 1}</td>
         <td><strong>${escHtml(bank.name)}</strong><br/><span style="font-size:12px; color:var(--color-text-muted);">${escHtml(bank.address)}</span></td>
+        <td style="font-size:13px;">${escHtml(bank.email)}</td>
         <td><span class="blood-badge blood-badge-sm">${escHtml(bank.blood_group)}</span></td>
         <td><strong style="${unitsCls}">${escHtml(units)}</strong></td>
         <td style="font-size:13px;">${escHtml(bank.contact)}</td>
@@ -214,11 +215,8 @@ function openAddBankModal() {
   document.getElementById('bank-name').value        = '';
   document.getElementById('bank-address').value     = '';
   document.getElementById('bank-city').value        = '';
-  document.getElementById('bank-blood-group').value = '';
-  document.getElementById('bank-units').value       = '';
   document.getElementById('bank-contact').value     = '';
   document.getElementById('bank-email').value       = '';
-  document.getElementById('bank-phone').value       = '';
   document.getElementById('bank-password').value    = '';
   // Show credentials section for new banks
   document.getElementById('bank-credentials-section').style.display = '';
@@ -234,8 +232,6 @@ function openEditBankModal(id) {
   document.getElementById('bank-name').value        = bank.name;
   document.getElementById('bank-address').value     = bank.address;
   document.getElementById('bank-city').value        = bank.city || '';
-  document.getElementById('bank-blood-group').value = bank.blood_group;
-  document.getElementById('bank-units').value       = bank.units;
   document.getElementById('bank-contact').value     = bank.contact;
   // Hide credentials section when editing
   document.getElementById('bank-credentials-section').style.display = 'none';
@@ -260,16 +256,12 @@ async function saveBloodBank() {
   const name       = document.getElementById('bank-name').value.trim();
   const address    = document.getElementById('bank-address').value.trim();
   const city       = document.getElementById('bank-city').value.trim();
-  const bloodGroup = document.getElementById('bank-blood-group').value;
-  const units      = document.getElementById('bank-units').value;
   const contact    = document.getElementById('bank-contact').value.trim();
 
   let valid = true;
   if (!name)       { showFieldError('bank-name',        'Name is required.');         valid = false; }
   if (!address)    { showFieldError('bank-address',     'Address is required.');       valid = false; }
   if (!city)       { showFieldError('bank-city',        'City is required.');          valid = false; }
-  if (!bloodGroup) { showFieldError('bank-blood-group', 'Blood group required.');      valid = false; }
-  if (!units && units !== '0') { showFieldError('bank-units', 'Units required.');      valid = false; }
   if (!contact)    { showFieldError('bank-contact',     'Contact required.');          valid = false; }
 
   // ── EDITING: just update the bank record ──
@@ -277,9 +269,7 @@ async function saveBloodBank() {
     if (!valid) return;
     const btn     = document.getElementById('save-bank-btn');
     const restore = setButtonLoading(btn, 'Saving…');
-    const result  = await apiUpdateBloodStock(_editingBankId, {
-      name, address, city, blood_group: bloodGroup, units: parseInt(units, 10), contact,
-    });
+    const result  = await apiUpdateBloodStock(_editingBankId, { name, address, city, contact });
     restore();
     if (!result.ok) { showToast(result.data?.message || 'Failed to save.', 'error'); return; }
     closeBankModal();
@@ -290,12 +280,10 @@ async function saveBloodBank() {
 
   // ── ADDING: validate credentials too ──
   const email    = document.getElementById('bank-email').value.trim().toLowerCase();
-  const phone    = document.getElementById('bank-phone').value.trim();
   const password = document.getElementById('bank-password').value;
 
   if (!email)                           { showFieldError('bank-email',    'Email is required.');          valid = false; }
   else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showFieldError('bank-email', 'Enter a valid email.'); valid = false; }
-  if (!phone || !/^\d{10}$/.test(phone)){ showFieldError('bank-phone',    'Enter a valid 10-digit number.'); valid = false; }
   if (!password || password.length < 8) { showFieldError('bank-password', 'Password must be at least 8 characters.'); valid = false; }
   if (!valid) return;
 
@@ -303,8 +291,8 @@ async function saveBloodBank() {
   const restore = setButtonLoading(btn, 'Creating…');
 
   const result = await apiRegisterBloodBank({
-    name, email, phone, password,
-    address, city, blood_group: bloodGroup, units: parseInt(units, 10), contact,
+    name, email, password,
+    address, city, contact,
   });
   restore();
 
@@ -386,11 +374,19 @@ function setText(id, val) {
 
 // ── Init ───────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
+  const adminDate = document.getElementById('admin-date');
+  if (!adminDate) return;
+
+  const user = getCurrentUser();
+  if (!isLoggedIn() || user?.role !== 'admin') {
+    window.location.replace('admin-login.html');
+    return;
+  }
+
   initAdminNav();
 
   // Show current date
-  const dateEl = document.getElementById('admin-date');
-  if (dateEl) dateEl.textContent = new Date().toLocaleDateString('en-IN', { weekday:'long', year:'numeric', month:'long', day:'numeric' });
+  adminDate.textContent = new Date().toLocaleDateString('en-IN', { weekday:'long', year:'numeric', month:'long', day:'numeric' });
 
   // Load overview by default
   loadOverviewData();

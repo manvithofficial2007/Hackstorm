@@ -25,8 +25,8 @@
       <li><a class="nav-link active" href="donor-register.html">Become a Donor</a></li>
     </ul>
     <div class="navbar-actions">
-      <a id="nav-login" class="btn btn-outline btn-sm" href="login.html">Log In</a>
-      <a class="btn btn-primary btn-sm" href="register.html">Sign Up</a>
+      <a id="nav-login" class="nav-login btn btn-outline btn-sm" href="login.html">Log In</a>
+      <a class="nav-signup btn btn-primary btn-sm" href="register.html">Sign Up</a>
     </div>
     <button class="hamburger" id="hamburger" aria-label="Open menu"><span></span><span></span><span></span></button>
   </div>
@@ -35,7 +35,7 @@
   <a class="nav-link" href="index.html">Home</a>
   <a class="nav-link" href="blood-banks.html">Find Blood</a>
   <a class="nav-link active" href="donor-register.html">Become a Donor</a>
-  <div class="navbar-actions"><a class="btn btn-outline" href="login.html">Log In</a></div>
+  <div class="navbar-actions"><a class="nav-login btn btn-outline" href="login.html">Log In</a></div>
 </div>
 
 <main class="form-page">
@@ -206,6 +206,27 @@
             </select>
             <span class="field-error" id="dr-city-error"></span>
           </div>
+        </div>
+
+        <div class="form-divider"></div>
+
+        <div class="form-group">
+          <label for="dr-password">Password <span class="required">*</span></label>
+          <div class="input-group">
+            <input class="form-control" type="password" id="dr-password" placeholder="Minimum 8 characters" autocomplete="new-password" required />
+            <span class="input-group-icon" id="toggle-dr-password" role="button" aria-label="Show/hide password" tabindex="0">👁</span>
+          </div>
+          <span class="field-error" id="dr-password-error"></span>
+          <span class="field-hint">At least 8 characters.</span>
+        </div>
+
+        <div class="form-group">
+          <label for="dr-confirm-password">Confirm password <span class="required">*</span></label>
+          <div class="input-group">
+            <input class="form-control" type="password" id="dr-confirm-password" placeholder="Repeat your password" autocomplete="new-password" required />
+            <span class="input-group-icon" id="toggle-dr-confirm-password" role="button" aria-label="Show/hide password" tabindex="0">👁</span>
+          </div>
+          <span class="field-error" id="dr-confirm-password-error"></span>
         </div>
 
         <div class="form-divider"></div>

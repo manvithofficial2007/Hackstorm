@@ -30,10 +30,10 @@
     </ul>
 
     <div class="navbar-actions">
-      <a id="nav-login" class="btn btn-outline btn-sm" href="login.html">Log In</a>
-      <a class="btn btn-primary btn-sm" href="register.html">Sign Up</a>
-      <div id="nav-user-menu" style="display:none; align-items:center; gap:10px;">
-        <span style="font-size:14px; color:var(--color-text-muted);">Hello, <strong id="nav-user-name"></strong></span>
+      <a id="nav-login" class="nav-login btn btn-outline btn-sm" href="login.html">Log In</a>
+      <a class="nav-signup btn btn-primary btn-sm" href="register.html">Sign Up</a>
+      <div id="nav-user-menu" class="nav-user-menu" style="display:none; align-items:center; gap:10px;">
+        <a class="nav-dashboard-link" href="requester-dashboard.html" style="font-size:14px; color:var(--color-text-muted); text-decoration:none;">Hello, <strong class="nav-user-name" id="nav-user-name"></strong></a>
         <button class="btn btn-ghost btn-sm" onclick="logout()">Log Out</button>
       </div>
     </div>
@@ -50,8 +50,12 @@
   <a class="nav-link" href="blood-banks.html">Find Blood</a>
   <a class="nav-link" href="donor-register.html">Become a Donor</a>
   <div class="navbar-actions" style="flex-direction:column; align-items:stretch; gap:10px; margin-top:12px;">
-    <a class="btn btn-outline" href="login.html">Log In</a>
-    <a class="btn btn-primary" href="register.html">Sign Up</a>
+    <a class="nav-login btn btn-outline" href="login.html">Log In</a>
+    <a class="nav-signup btn btn-primary" href="register.html">Sign Up</a>
+    <div class="nav-user-menu" style="display:none; flex-direction:column; gap:10px;">
+      <a class="nav-dashboard-link" href="requester-dashboard.html" style="font-size:14px; color:var(--color-text-muted); text-decoration:none;">Hello, <strong class="nav-user-name" id="nav-user-name-mobile"></strong></a>
+      <button class="btn btn-ghost" onclick="logout()">Log Out</button>
+    </div>
   </div>
 </div>
 

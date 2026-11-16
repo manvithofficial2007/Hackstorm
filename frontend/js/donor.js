@@ -97,7 +97,17 @@ async function handleDonorRegisterSubmit(e) {
     validateRequired('dr-blood-group', 'Blood group is required.'),
     validateRequired('dr-availability', 'Please select your availability.'),
     validateRequired('dr-city', 'City is required.'),
+    validateMinLength('dr-password', 8, 'Password'),
   ];
+
+  const password = document.getElementById('dr-password').value;
+  const confirmPassword = document.getElementById('dr-confirm-password').value;
+  if (password !== confirmPassword) {
+    showFieldError('dr-confirm-password', 'Passwords do not match.');
+    checks.push(false);
+  } else {
+    clearFieldError('dr-confirm-password');
+  }
 
   if (!isFirstTime) {
     checks.push(validateRequired('dr-last-donation', 'Last donation date is required (or check first-time donor).'));
@@ -118,6 +128,7 @@ async function handleDonorRegisterSubmit(e) {
     name:          document.getElementById('dr-name').value.trim(),
     email:         document.getElementById('dr-email').value.trim(),
     phone:         document.getElementById('dr-phone').value.trim(),
+    password,
     dob:           document.getElementById('dr-dob').value,
     age:           age,
     blood_group:   document.getElementById('dr-blood-group').value,
@@ -360,6 +371,8 @@ function formatDate(dateStr) {
 
 // ── Init ───────────────────────────────────────────────────
 document.addEventListener('DOMContentLoaded', () => {
+  initPasswordToggle('dr-password', 'toggle-dr-password');
+  initPasswordToggle('dr-confirm-password', 'toggle-dr-confirm-password');
   initDonorRegisterForm();
   initDonorDashboard();
 });

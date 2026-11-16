@@ -124,9 +124,6 @@
           <h1 class="dash-title">Dashboard Overview</h1>
           <p class="dash-subtitle" id="admin-date"></p>
         </div>
-        <div>
-          <span style="font-size:12px; padding:4px 10px; background:rgba(192,21,42,.1); color:var(--color-primary); border-radius:20px; font-weight:700;">🟢 System Online</span>
-        </div>
       </div>
 
       <div class="stat-cards">
@@ -285,7 +282,7 @@
           <div class="table-wrap">
             <table aria-label="Blood banks">
               <thead>
-                <tr><th>#</th><th>Name</th><th>Blood Group</th><th>Units</th><th>Contact</th><th>Last Updated</th><th>Actions</th></tr>
+                <tr><th>#</th><th>Name</th><th>Login Email</th><th>Blood Group</th><th>Units</th><th>Contact</th><th>Last Updated</th><th>Actions</th></tr>
               </thead>
               <tbody id="banks-tbody"></tbody>
             </table>
@@ -329,23 +326,6 @@
           <span class="field-error" id="bank-contact-error"></span>
         </div>
       </div>
-      <div class="form-grid">
-        <div class="form-group">
-          <label for="bank-blood-group">Blood group <span class="required">*</span></label>
-          <select class="form-control" id="bank-blood-group">
-            <option value="">— Select —</option>
-            <option>A+</option><option>A-</option><option>B+</option><option>B-</option>
-            <option>O+</option><option>O-</option><option>AB+</option><option>AB-</option>
-          </select>
-          <span class="field-error" id="bank-blood-group-error"></span>
-        </div>
-        <div class="form-group">
-          <label for="bank-units">Units available <span class="required">*</span></label>
-          <input class="form-control" type="number" id="bank-units" placeholder="0" min="0" />
-          <span class="field-error" id="bank-units-error"></span>
-        </div>
-      </div>
-
       <!-- Login credentials section (only shown when adding, not editing) -->
       <div id="bank-credentials-section">
         <div style="margin:16px 0 12px; padding:10px 14px; background:var(--color-info-light); border-radius:var(--radius-md); font-size:13px; color:var(--color-info);">
@@ -356,11 +336,6 @@
             <label for="bank-email">Login email <span class="required">*</span></label>
             <input class="form-control" type="email" id="bank-email" placeholder="e.g. lifeline@bloodbridge.in" />
             <span class="field-error" id="bank-email-error"></span>
-          </div>
-          <div class="form-group">
-            <label for="bank-phone">Phone <span class="required">*</span></label>
-            <input class="form-control" type="tel" id="bank-phone" placeholder="10-digit number" maxlength="10" />
-            <span class="field-error" id="bank-phone-error"></span>
           </div>
         </div>
         <div class="form-group">

@@ -1,0 +1,146 @@
+CREATE DATABASE IF NOT EXISTS blood_bridge CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE blood_bridge;
+
+CREATE TABLE users (
+    user_id BIGINT NOT NULL AUTO_INCREMENT,
+    full_name VARCHAR(150) NOT NULL,
+    email VARCHAR(150) NOT NULL,
+    phone_number VARCHAR(20) NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    role ENUM('donor', 'requester', 'admin', 'blood_bank') NOT NULL,
+    city VARCHAR(100) DEFAULT NULL,
+    pincode VARCHAR(20) DEFAULT NULL,
+    account_status ENUM('active', 'inactive', 'suspended') NOT NULL DEFAULT 'active',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id),
+    UNIQUE KEY uq_users_email (email),
+    KEY idx_users_role (role),
+    KEY idx_users_city (city),
+    KEY idx_users_pincode (pincode)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE donor_details (
+    donor_id BIGINT NOT NULL AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    age INT NOT NULL,
+    blood_group VARCHAR(10) NOT NULL,
+    last_donation_date DATE NULL,
+    availability_status ENUM('available', 'unavailable') NOT NULL DEFAULT 'available',
+    eligible_status ENUM('eligible', 'ineligible') NOT NULL DEFAULT 'eligible',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (donor_id),
+    UNIQUE KEY uq_donor_user (user_id),
+    KEY idx_donor_blood_group (blood_group),
+    KEY idx_donor_available (availability_status),
+    CONSTRAINT fk_donor_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    CONSTRAINT chk_donor_age CHECK (age >= 18)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE requester_details (
+    requester_id BIGINT NOT NULL AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (requester_id),
+    UNIQUE KEY uq_requester_user (user_id),
+    CONSTRAINT fk_requester_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE blood_requests (
+    request_id BIGINT NOT NULL AUTO_INCREMENT,
+    requester_id BIGINT NOT NULL,
+    patient_name VARCHAR(150) NOT NULL,
+    patient_age INT NOT NULL,
+    blood_group VARCHAR(10) NOT NULL,
+    required_units INT NOT NULL,
+    hospital_name VARCHAR(200) NOT NULL,
+    city VARCHAR(100) NOT NULL,
+    pincode VARCHAR(20) DEFAULT NULL,
+    urgency ENUM('low', 'medium', 'high') NOT NULL DEFAULT 'medium',
+    request_status ENUM('pending', 'accepted', 'completed', 'cancelled') NOT NULL DEFAULT 'pending',
+    accepted_donor_id BIGINT NULL,
+    accepted_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (request_id),
+    KEY idx_blood_requests_status (request_status),
+    KEY idx_blood_requests_city (city),
+    KEY idx_blood_requests_group (blood_group),
+    KEY idx_blood_requests_pincode (pincode),
+    KEY idx_blood_requests_requester (requester_id),
+    KEY idx_blood_requests_donor (accepted_donor_id),
+    CONSTRAINT fk_request_requester FOREIGN KEY (requester_id) REFERENCES requester_details(requester_id) ON DELETE CASCADE,
+    CONSTRAINT fk_request_donor FOREIGN KEY (accepted_donor_id) REFERENCES donor_details(donor_id) ON DELETE SET NULL,
+    CONSTRAINT chk_req_units CHECK (required_units > 0),
+    CONSTRAINT chk_req_age CHECK (patient_age > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE blood_banks (
+    blood_bank_id BIGINT NOT NULL AUTO_INCREMENT,
+    blood_bank_name VARCHAR(150) NOT NULL,
+    address VARCHAR(255) NOT NULL,
+    city VARCHAR(100) NOT NULL,
+    pincode VARCHAR(20) DEFAULT NULL,
+    contact_number VARCHAR(20) NOT NULL,
+    email VARCHAR(150) NOT NULL,
+    status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (blood_bank_id),
+    UNIQUE KEY uq_blood_bank_email (email),
+    KEY idx_blood_bank_city (city),
+    KEY idx_blood_bank_status (status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE blood_bank_stock (
+    stock_id BIGINT NOT NULL AUTO_INCREMENT,
+    blood_bank_id BIGINT NOT NULL,
+    blood_group VARCHAR(10) NOT NULL,
+    available_units INT NOT NULL DEFAULT 0,
+    last_updated DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (stock_id),
+    UNIQUE KEY uq_bank_group_stock (blood_bank_id, blood_group),
+    KEY idx_stock_group (blood_group),
+    CONSTRAINT fk_stock_bank FOREIGN KEY (blood_bank_id) REFERENCES blood_banks(blood_bank_id) ON DELETE CASCADE,
+    CONSTRAINT chk_stock_units CHECK (available_units >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE donation_history (
+    donation_id BIGINT NOT NULL AUTO_INCREMENT,
+    donor_id BIGINT NOT NULL,
+    blood_group VARCHAR(10) NOT NULL,
+    donation_date DATE NOT NULL,
+    hospital_name VARCHAR(200) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (donation_id),
+    KEY idx_donation_date (donation_date),
+    KEY idx_donation_donor (donor_id),
+    CONSTRAINT fk_donation_donor FOREIGN KEY (donor_id) REFERENCES donor_details(donor_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE notifications (
+    notification_id BIGINT NOT NULL AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    request_id BIGINT NULL,
+    message TEXT NOT NULL,
+    notification_type VARCHAR(50) NOT NULL,
+    is_read TINYINT(1) NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (notification_id),
+    KEY idx_notifications_user (user_id),
+    KEY idx_notifications_request (request_id),
+    KEY idx_notifications_read (is_read),
+    CONSTRAINT fk_notification_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    CONSTRAINT fk_notification_request FOREIGN KEY (request_id) REFERENCES blood_requests(request_id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE device_tokens (
+    token_id BIGINT NOT NULL AUTO_INCREMENT,
+    user_id BIGINT NOT NULL,
+    fcm_token VARCHAR(255) NOT NULL,
+    device_type VARCHAR(50) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (token_id),
+    UNIQUE KEY uq_device_tokens_user_token (user_id, fcm_token),
+    CONSTRAINT fk_device_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -431,10 +431,6 @@ async function submitRequester(form) {
     return;
   }
 
-  // Mark this email as registered for requester role
-  const email = payload.email.toLowerCase();
-  localStorage.setItem(`bb_requester_${email}`, '1');
-
   showToast('Account created! Please log in.', 'success');
   setTimeout(() => { window.location.href = 'login.html'; }, 1000);
 }
@@ -504,10 +500,6 @@ async function submitDonor(form) {
     showAlert('register-alert', result.data?.message || 'Registration failed. Please try again.', 'danger');
     return;
   }
-
-  // Mark this email as registered for donor role
-  const email = document.getElementById('reg-email').value.trim().toLowerCase();
-  localStorage.setItem(`bb_donor_${email}`, '1');
 
   const modal = document.getElementById('success-modal');
   if (modal) modal.classList.add('open');

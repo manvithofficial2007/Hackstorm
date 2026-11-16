@@ -152,19 +152,39 @@ function initPasswordToggle(inputId, toggleId) {
 /** Update the navbar to reflect logged-in / logged-out state. */
 function updateNavbarAuth() {
   const user = getCurrentUser();
-  const loginLink  = document.getElementById('nav-login');
-  const userMenu   = document.getElementById('nav-user-menu');
-  const userNameEl = document.getElementById('nav-user-name');
+  const loginLinks = document.querySelectorAll('.nav-login');
+  const signupLinks = document.querySelectorAll('.nav-signup');
+  const userMenus = document.querySelectorAll('.nav-user-menu');
+  const userNameElements = document.querySelectorAll('.nav-user-name');
 
   if (!user) {
-    if (loginLink)  loginLink.style.display  = '';
-    if (userMenu)   userMenu.style.display    = 'none';
+    loginLinks.forEach(link => { link.style.display = ''; });
+    signupLinks.forEach(link => { link.style.display = ''; });
+    userMenus.forEach(menu => { menu.style.display = 'none'; });
     return;
   }
 
-  if (loginLink)  loginLink.style.display  = 'none';
-  if (userMenu)   userMenu.style.display   = '';
-  if (userNameEl) userNameEl.textContent   = user.name.split(' ')[0];
+  loginLinks.forEach(link => { link.style.display = 'none'; });
+  signupLinks.forEach(link => { link.style.display = 'none'; });
+  userMenus.forEach(menu => { menu.style.display = 'flex'; });
+  userNameElements.forEach(element => {
+    element.textContent = (user.name || '').split(' ')[0];
+  });
+
+  const dashboardLink = getDashboardUrl(user.role);
+  document.querySelectorAll('.nav-dashboard-link').forEach(link => {
+    link.href = dashboardLink;
+  });
+}
+
+function getDashboardUrl(role) {
+  const dashboards = {
+    requester: 'requester-dashboard.html',
+    donor: 'donor-dashboard.html',
+    admin: 'admin-dashboard.html',
+    blood_bank: 'blood-bank-dashboard.html',
+  };
+  return dashboards[role] || 'index.html';
 }
 
 // ---------------------------------------------------------------------------
@@ -184,13 +204,7 @@ function requireAuth(redirectTo = 'login.html') {
 function redirectIfLoggedIn(role) {
   if (!isLoggedIn()) return;
   const user = getCurrentUser();
-  const dest = {
-    requester:  'requester-dashboard.html',
-    donor:      'donor-dashboard.html',
-    admin:      'admin-dashboard.html',
-    blood_bank: 'blood-bank-dashboard.html',
-  };
-  window.location.href = dest[user?.role] || 'index.html';
+  window.location.href = getDashboardUrl(user?.role);
 }
 
 // ---------------------------------------------------------------------------
@@ -211,7 +225,7 @@ async function handleLoginSubmit(e) {
   const restore       = setButtonLoading(btn, 'Signing in…');
   const email         = document.getElementById('login-email').value.trim();
   const password      = document.getElementById('login-password').value;
-  // Role chosen by the user in the dropdown (may be absent on admin login page)
+  // The selected role is checked against the role returned by the backend.
   const selectedRole  = document.getElementById('login-role')?.value || null;
 
   const result = await apiLogin(email, password);
@@ -222,11 +236,10 @@ async function handleLoginSubmit(e) {
     return;
   }
 
-  // Override the session role with the user's chosen role so the same email
-  // can be used for both a donor and a requester account.
-  const user = { ...result.data.user };
-  if (selectedRole && selectedRole !== 'admin' && selectedRole !== 'blood_bank') {
-    user.role = selectedRole;
+  const user = result.data.user;
+  if (selectedRole && selectedRole !== user.role) {
+    showAlert('login-alert', `This account is registered as ${user.role}. Select that role and try again.`);
+    return;
   }
 
   saveSession(result.data.token, user);

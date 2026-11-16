@@ -56,7 +56,7 @@
   </div>
 
   <div style="margin-top:16px; font-size:12px; color:#4b5563; text-align:center; max-width:360px;">
-    <strong style="color:#6b7280;">Demo mode:</strong> Use any email and password of 4+ characters. Role will be set to admin.
+    Admin accounts must be created by an authorized operator.
   </div>
 </div>
 
@@ -65,7 +65,7 @@
 <script src="js/auth.js"></script>
 <script src="js/admin.js"></script>
 <script>
-  // Admin-specific login overrides role to 'admin'
+  // Only an account that the backend identifies as an admin may enter this portal.
   document.getElementById('admin-login-form').addEventListener('submit', async function(e) {
     e.preventDefault();
     clearAllErrors(this);
@@ -88,8 +88,11 @@
       return;
     }
 
-    // Force admin role for admin login page
-    result.data.user.role = 'admin';
+    if (result.data.user.role !== 'admin') {
+      showAlert('login-alert', 'This account does not have administrator access.');
+      return;
+    }
+
     saveSession(result.data.token, result.data.user);
     showToast('Admin access granted.', 'success');
     setTimeout(() => { window.location.href = 'admin-dashboard.html'; }, 500);

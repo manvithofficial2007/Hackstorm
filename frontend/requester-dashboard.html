@@ -24,7 +24,7 @@
       <li><a class="nav-link" href="blood-request.html">New Request</a></li>
     </ul>
     <div class="navbar-actions">
-      <span style="font-size:14px; color:var(--color-text-muted);">Hello, <strong id="nav-user-name">User</strong></span>
+      <a class="nav-dashboard-link" href="requester-dashboard.html" style="font-size:14px; color:var(--color-text-muted); text-decoration:none;">Hello, <strong class="nav-user-name" id="nav-user-name">User</strong></a>
       <button class="btn btn-ghost btn-sm" onclick="logout('index.html')">Log Out</button>
     </div>
     <button class="hamburger" id="hamburger" aria-label="Open menu"><span></span><span></span><span></span></button>
@@ -47,10 +47,6 @@
       <a class="sidebar-link active" href="requester-dashboard.html">
         <span class="link-icon">📋</span>
         <span class="link-text">My Requests</span>
-      </a>
-      <a class="sidebar-link" href="blood-request.html">
-        <span class="link-icon">➕</span>
-        <span class="link-text">New Request</span>
       </a>
       <a class="sidebar-link" href="blood-banks.html">
         <span class="link-icon">🏥</span>
@@ -76,29 +72,6 @@
         <p class="dash-subtitle" id="req-welcome">Track and manage your blood requests.</p>
       </div>
       <a class="btn btn-primary" href="blood-request.html">+ New Request</a>
-    </div>
-
-    <!-- Cross-role banner -->
-    <div id="donor-cta-banner" style="display:none; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; background:linear-gradient(90deg,#fff5f6,#fff); border:1px solid #f5c6cb; border-radius:12px; padding:14px 20px; margin-bottom:20px;">
-      <div style="display:flex; align-items:center; gap:10px;">
-        <span style="font-size:22px;">🫀</span>
-        <div>
-          <div style="font-size:14px; font-weight:700; color:#c0152a;">You can also save lives as a Donor!</div>
-          <div style="font-size:13px; color:var(--color-text-muted);">Register a donor account with the same email and log in as Donor anytime.</div>
-        </div>
-      </div>
-      <div style="display:flex; gap:8px; flex-shrink:0;">
-        <a class="btn btn-primary btn-sm" href="register.html?role=donor">Register as Donor</a>
-        <button class="btn btn-ghost btn-sm" onclick="document.getElementById('donor-cta-banner').style.display='none'; localStorage.setItem('bb_hide_donor_cta','1')">Dismiss</button>
-      </div>
-    </div>
-
-    <!-- Switch role info (shown if user also has a donor account) -->
-    <div id="switch-role-wrap" style="display:none; align-items:center; justify-content:flex-end; gap:10px; margin-bottom:16px; flex-wrap:wrap;">
-      <span style="font-size:13px; color:var(--color-text-muted);">
-        🫀 You also have a <strong>Donor</strong> account —
-        <a href="#" onclick="logout('login.html'); return false;" style="color:var(--color-primary); font-weight:600;">Log out &amp; sign in as Donor</a>
-      </span>
     </div>
 
     <!-- Stat cards -->
@@ -205,25 +178,5 @@
 <script src="js/api.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/requester.js"></script>
-<script>
-/* ── Cross-role banner & switch ──────────────────────────── */
-document.addEventListener('DOMContentLoaded', () => {
-  const user  = getCurrentUser();
-  const email = user?.email?.toLowerCase() || '';
-
-  // Mark this email as having a requester account
-  if (email) localStorage.setItem(`bb_requester_${email}`, '1');
-
-  const alreadyDonor = email && !!localStorage.getItem(`bb_donor_${email}`);
-
-  if (alreadyDonor) {
-    // Already a donor — show "switch via logout" info pill
-    document.getElementById('switch-role-wrap').style.display = 'block';
-  } else if (!localStorage.getItem('bb_hide_donor_cta')) {
-    // Not yet a donor — show the "Become a Donor" banner
-    document.getElementById('donor-cta-banner').style.display = 'flex';
-  }
-});
-</script>
 </body>
 </html>

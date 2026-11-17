@@ -178,6 +178,13 @@ async function updateNavbarAuth() {
   document.querySelectorAll('.nav-dashboard-link').forEach(link => {
     link.href = dashboardLink;
   });
+  const roles = user.roles || [user.role];
+  document.querySelectorAll('[data-role-link]').forEach(link => {
+    link.style.display = roles.includes(link.dataset.roleLink) ? '' : 'none';
+  });
+  document.querySelectorAll('[data-role-action]').forEach(link => {
+    link.style.display = roles.includes(link.dataset.roleAction) ? 'none' : '';
+  });
 }
 
 function showLoggedOutNavbar() {
@@ -210,7 +217,7 @@ async function requireAuth(expectedRole = null) {
 
   if (!(await validateSession())) return false;
   const user = getCurrentUser();
-  if (expectedRole && user?.role !== expectedRole) {
+  if (expectedRole && !(user?.roles || [user?.role]).includes(expectedRole)) {
     clearSession();
     redirectHome();
     return false;
@@ -244,7 +251,6 @@ async function handleLoginSubmit(e) {
   const restore       = setButtonLoading(btn, 'Signing in…');
   const email         = document.getElementById('login-email').value.trim();
   const password      = document.getElementById('login-password').value;
-  // The selected role is checked against the role returned by the backend.
   const selectedRole  = document.getElementById('login-role')?.value || null;
 
   const result = await apiLogin(email, password);
@@ -256,10 +262,12 @@ async function handleLoginSubmit(e) {
   }
 
   const user = result.data.user;
-  if (selectedRole && selectedRole !== user.role) {
-    showAlert('login-alert', `This account is registered as ${user.role}. Select that role and try again.`);
+  const roles = user.roles || [user.role];
+  if (selectedRole && !roles.includes(selectedRole)) {
+    showAlert('login-alert', `This account is not registered as ${selectedRole}. Select an available role and try again.`);
     return;
   }
+  if (selectedRole) user.role = selectedRole;
 
   saveSession(result.data.token, user);
   showToast('Welcome back, ' + user.name.split(' ')[0] + '!', 'success');

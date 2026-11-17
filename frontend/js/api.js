@@ -117,7 +117,12 @@ async function validateSession() {
         return false;
       }
 
-      saveSession(token, result.data.user);
+      const currentUser = getCurrentUser();
+      const user = result.data.user;
+      if (currentUser?.role && (user.roles || [user.role]).includes(currentUser.role)) {
+        user.role = currentUser.role;
+      }
+      saveSession(token, user);
       return true;
     })().finally(() => {
       _sessionValidationPromise = null;
@@ -171,8 +176,9 @@ async function apiCompleteRequest(requestId) {
 }
 
 /* Requester */
-async function apiGetMyRequests() {
-  return apiGet('/blood-requests/mine');
+async function apiGetMyRequests(role) {
+  const query = role ? `?role=${encodeURIComponent(role)}` : '';
+  return apiGet(`/blood-requests/mine${query}`);
 }
 
 async function apiSubmitBloodRequest(payload) {

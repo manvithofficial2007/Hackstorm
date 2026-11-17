@@ -42,7 +42,7 @@ async function initRequesterDashboard() {
 }
 
 async function loadRequests(silent = false) {
-  const result = await apiGetMyRequests();
+  const result = await apiGetMyRequests('requester');
   const loading   = document.getElementById('table-loading');
 
   if (loading) loading.style.display = 'none';

@@ -13,6 +13,29 @@ function initDonorRegisterForm() {
   const form = document.getElementById('donor-register-form');
   if (!form) return;
 
+  const user = isLoggedIn() ? getCurrentUser() : null;
+  if (user) {
+    const nameInput = document.getElementById('dr-name');
+    const emailInput = document.getElementById('dr-email');
+    const phoneInput = document.getElementById('dr-phone');
+    if (nameInput) {
+      nameInput.value = user.name || '';
+      nameInput.readOnly = true;
+    }
+    if (emailInput) emailInput.value = user.email || '';
+    if (phoneInput) {
+      phoneInput.value = user.phone || '';
+      phoneInput.readOnly = true;
+    }
+    ['dr-password', 'dr-confirm-password'].forEach(id => {
+      const input = document.getElementById(id);
+      if (input) {
+        input.required = false;
+        input.closest('.form-group').style.display = 'none';
+      }
+    });
+  }
+
   const dobInput        = document.getElementById('dr-dob');
   const ageInput        = document.getElementById('dr-age');
   const firstTimeCheck  = document.getElementById('dr-first-time');
@@ -97,15 +120,16 @@ async function handleDonorRegisterSubmit(e) {
     validateRequired('dr-blood-group', 'Blood group is required.'),
     validateRequired('dr-availability', 'Please select your availability.'),
     validateRequired('dr-city', 'City is required.'),
-    validateMinLength('dr-password', 8, 'Password'),
   ];
 
   const password = document.getElementById('dr-password').value;
   const confirmPassword = document.getElementById('dr-confirm-password').value;
-  if (password !== confirmPassword) {
+  const loggedIn = isLoggedIn();
+  if (!loggedIn) checks.push(validateMinLength('dr-password', 8, 'Password'));
+  if (!loggedIn && password !== confirmPassword) {
     showFieldError('dr-confirm-password', 'Passwords do not match.');
     checks.push(false);
-  } else {
+  } else if (!loggedIn) {
     clearFieldError('dr-confirm-password');
   }
 
@@ -144,6 +168,18 @@ async function handleDonorRegisterSubmit(e) {
   if (!result.ok) {
     showAlert('donor-reg-alert', result.data?.message || 'Registration failed. Please try again.', 'danger');
     return;
+  }
+
+  if (loggedIn) {
+    const user = result.data?.user || getCurrentUser();
+    user.role = 'donor';
+    saveSession(sessionStorage.getItem('bb_token'), user);
+    const donorDashboardLink = document.getElementById('donor-success-dashboard');
+    const requesterDashboardLink = document.getElementById('requester-success-dashboard');
+    const loginLink = document.getElementById('donor-success-login');
+    if (donorDashboardLink) donorDashboardLink.style.display = '';
+    if (requesterDashboardLink) requesterDashboardLink.style.display = '';
+    if (loginLink) loginLink.style.display = 'none';
   }
 
   // Show success modal
@@ -315,7 +351,7 @@ async function loadDonationHistory(silent = false) {
   const empty     = document.getElementById('history-empty');
   const tbody     = document.getElementById('history-tbody');
 
-  const result = await apiGetMyRequests();
+  const result = await apiGetMyRequests('donor');
 
   if (loading) loading.style.display = 'none';
   if (!result.ok) {

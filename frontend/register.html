@@ -337,6 +337,34 @@ if (window._preselectedRole) {
   switchRole(window._preselectedRole);
 }
 
+const currentAccount = isLoggedIn() ? getCurrentUser() : null;
+const currentRoles = currentAccount?.roles || [currentAccount?.role];
+const addingRequesterRole = currentAccount
+  && _currentRole === 'requester'
+  && currentRoles.includes('donor')
+  && !currentRoles.includes('requester');
+if (addingRequesterRole) {
+  document.querySelector('.role-toggle').style.display = 'none';
+  document.querySelector('.auth-heading').textContent = 'Register as a requester';
+  document.querySelector('.auth-subheading').textContent = 'Add requester access to your existing account.';
+  document.getElementById('reg-submit-btn').textContent = 'Register as Requester';
+
+  const nameInput = document.getElementById('reg-name');
+  const emailInput = document.getElementById('reg-email');
+  const phoneInput = document.getElementById('reg-phone');
+  nameInput.value = currentAccount.name || '';
+  nameInput.readOnly = true;
+  emailInput.value = currentAccount.email || '';
+  phoneInput.value = currentAccount.phone || '';
+  phoneInput.readOnly = true;
+
+  ['reg-password', 'reg-confirm'].forEach(id => {
+    const input = document.getElementById(id);
+    input.required = false;
+    input.closest('.form-group').style.display = 'none';
+  });
+}
+
 /* ── DOB → age auto-calc ─────────────────────────────────── */
 document.getElementById('reg-dob').addEventListener('change', function() {
   const dob = new Date(this.value);
@@ -388,6 +416,12 @@ document.getElementById('register-form').addEventListener('submit', async functi
 });
 
 async function submitRequester(form) {
+  const account = isLoggedIn() ? getCurrentUser() : null;
+  const roles = account?.roles || [account?.role];
+  const addingRequesterRole = !!account
+    && roles.includes('donor')
+    && !roles.includes('requester');
+
   // Validate terms
   const terms = document.getElementById('reg-terms');
   if (!terms.checked) {
@@ -399,15 +433,15 @@ async function submitRequester(form) {
     validateRequired('reg-name',  'Full name is required.'),
     validateEmail('reg-email'),
     validatePhone('reg-phone'),
-    validateMinLength('reg-password', 8),
   ];
+  if (!addingRequesterRole) checks.push(validateMinLength('reg-password', 8));
 
   const password = document.getElementById('reg-password').value;
   const confirm  = document.getElementById('reg-confirm').value;
-  if (password && confirm && password !== confirm) {
+  if (!addingRequesterRole && password && confirm && password !== confirm) {
     showFieldError('reg-confirm', 'Passwords do not match.');
     checks.push(false);
-  } else {
+  } else if (!addingRequesterRole) {
     clearFieldError('reg-confirm');
   }
 
@@ -421,6 +455,7 @@ async function submitRequester(form) {
     email:    document.getElementById('reg-email').value.trim(),
     phone:    document.getElementById('reg-phone').value.trim(),
     password: document.getElementById('reg-password').value,
+    role:     'requester',
   };
 
   const result = await apiRegister(payload);
@@ -428,6 +463,15 @@ async function submitRequester(form) {
 
   if (!result.ok) {
     showAlert('register-alert', result.data?.message || 'Registration failed. Please try again.');
+    return;
+  }
+
+  if (addingRequesterRole) {
+    const user = result.data.user;
+    user.role = 'requester';
+    saveSession(sessionStorage.getItem('bb_token'), user);
+    showToast('Requester access added to your account.', 'success');
+    setTimeout(() => { window.location.href = 'requester-dashboard.html'; }, 1000);
     return;
   }
 

@@ -322,13 +322,21 @@ def roles_required(*roles):
                 return jsonify(message="User not found."), 401
             if user.account_status != "active":
                 return jsonify(message="Your account is inactive."), 403
-            if user.role not in roles:
+            if not any(user_has_role(user, role) for role in roles):
                 return jsonify(message="You are not authorized to access this resource."), 403
             return view(*args, **kwargs)
 
         return wrapped
 
     return decorate
+
+
+def user_has_role(user, role):
+    if role == "donor":
+        return user.role == role or user.donor is not None
+    if role == "requester":
+        return user.role == role or user.requester is not None
+    return user.role == role
 
 
 def json_body():
@@ -349,12 +357,19 @@ def parse_date(value, field_name):
 
 
 def serialize_user(user):
+    roles = [
+        role for role in ("requester", "donor")
+        if user_has_role(user, role)
+    ]
+    if not roles:
+        roles = [user.role]
     return {
         "id": user.user_id,
         "name": user.full_name,
         "email": user.email,
         "phone": user.phone_number,
         "role": user.role,
+        "roles": roles,
         "city": user.city,
         "pincode": user.pincode,
     }
@@ -376,12 +391,12 @@ def serialize_request(record, viewer_role=None, viewer_user_id=None):
     }
     accepted_donor = record.accepted_donor
     assigned_donor_view = (
-        viewer_role == "donor"
+        viewer_role in {"donor", "both"}
         and viewer_user_id is not None
         and accepted_donor is not None
         and accepted_donor.user_id == viewer_user_id
     )
-    requester_view = viewer_role == "requester"
+    requester_view = viewer_role in {"requester", "both"}
     admin_view = viewer_role == "admin"
 
     if requester_view or admin_view or assigned_donor_view:
@@ -445,39 +460,48 @@ def health():
 
 
 @app.post("/api/auth/register")
+@jwt_required(optional=True)
 def register_user():
     data = json_body()
+    user = current_user()
     name = str(data.get("name") or data.get("full_name") or "").strip()
     email = normalized_email(data.get("email"))
     phone = str(data.get("phone") or data.get("phone_number") or "").strip()
     password = str(data.get("password") or "")
     role = str(data.get("role") or "requester").strip().lower()
 
+    if user is not None and email != normalized_email(user.email):
+        return jsonify(message="Incorrect email address."), 400
     if role == "admin":
         return jsonify(message="Public registration for admin is not allowed."), 403
     if role not in {"requester", "blood_bank"}:
         return jsonify(message="Use the donor registration form to register as a donor."), 400
-    if not name or not email or not phone or not password:
-        return jsonify(message="Name, email, phone and password are required."), 400
-    if len(password) < 8:
-        return jsonify(message="Password must be at least 8 characters long."), 400
-    if User.query.filter_by(email=email).first():
-        return jsonify(message="An account with this email already exists."), 409
+    if user is not None:
+        if role != "requester" or not user_has_role(user, "donor"):
+            return jsonify(message="Only a donor can register as a requester."), 403
+        if user.requester is not None:
+            return jsonify(message="You are already registered as a requester."), 409
+    else:
+        if not name or not email or not phone or not password:
+            return jsonify(message="Name, email, phone and password are required."), 400
+        if len(password) < 8:
+            return jsonify(message="Password must be at least 8 characters long."), 400
+        if User.query.filter_by(email=email).first():
+            return jsonify(message="An account with this email already exists."), 409
 
-    user = User(
-        full_name=name,
-        email=email,
-        phone_number=phone,
-        password_hash=generate_password_hash(password),
-        role=role,
-        city=data.get("city"),
-        pincode=data.get("pincode"),
-    )
+        user = User(
+            full_name=name,
+            email=email,
+            phone_number=phone,
+            password_hash=generate_password_hash(password),
+            role=role,
+            city=data.get("city"),
+            pincode=data.get("pincode"),
+        )
     try:
         db.session.add(user)
         if role == "requester":
-            db.session.flush()
-            db.session.add(RequesterDetails(user_id=user.user_id))
+            user.requester = RequesterDetails()
         db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
@@ -510,12 +534,16 @@ def auth_me():
 
 
 @app.post("/api/donors/register")
+@jwt_required(optional=True)
 def register_donor():
     data = json_body()
+    user = current_user()
     name = str(data.get("name") or "").strip()
     email = normalized_email(data.get("email"))
     phone = str(data.get("phone") or "").strip()
     password = str(data.get("password") or "")
+    if user is not None and email != normalized_email(user.email):
+        return jsonify(message="Incorrect email address."), 400
     blood_group = str(data.get("blood_group") or "").strip().upper()
     valid_groups = {"A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"}
     try:
@@ -524,9 +552,11 @@ def register_donor():
     except (TypeError, ValueError) as error:
         return jsonify(message=str(error)), 400
 
-    if not name or not email or not phone or not password or not data.get("city"):
+    if not data.get("city") or (
+        user is None and (not name or not email or not phone or not password)
+    ):
         return jsonify(message="Name, email, phone, password and city are required."), 400
-    if len(password) < 8:
+    if user is None and len(password) < 8:
         return jsonify(message="Password must be at least 8 characters long."), 400
     if age < 18:
         return jsonify(message="You must be at least 18 years old to register as a donor."), 400
@@ -534,18 +564,24 @@ def register_donor():
         return jsonify(message="Select a valid blood group."), 400
     if last_donation and last_donation > date.today():
         return jsonify(message="Last donation date cannot be in the future."), 400
-    if User.query.filter_by(email=email).first():
-        return jsonify(message="An account with this email already exists."), 409
-
-    user = User(
-        full_name=name,
-        email=email,
-        phone_number=phone,
-        password_hash=generate_password_hash(password),
-        role="donor",
-        city=str(data["city"]).strip(),
-        pincode=data.get("pincode"),
-    )
+    if user is not None:
+        if not user_has_role(user, "requester"):
+            return jsonify(message="Only a requester can register as a donor."), 403
+        if user.donor is not None:
+            return jsonify(message="You are already registered as a donor."), 409
+        user.city = str(data["city"]).strip()
+    else:
+        if User.query.filter_by(email=email).first():
+            return jsonify(message="An account with this email already exists."), 409
+        user = User(
+            full_name=name,
+            email=email,
+            phone_number=phone,
+            password_hash=generate_password_hash(password),
+            role="donor",
+            city=str(data["city"]).strip(),
+            pincode=data.get("pincode"),
+        )
     donor = DonorDetails(
         age=age,
         blood_group=blood_group,
@@ -687,28 +723,52 @@ def my_requests():
         return jsonify(message="User not found."), 401
     if user.account_status != "active":
         return jsonify(message="Your account is inactive."), 403
-    if user.role == "requester":
+    has_requester_role = user_has_role(user, "requester")
+    has_donor_role = user_has_role(user, "donor")
+    requested_role = request.args.get("role")
+    if requested_role not in {None, "requester", "donor"}:
+        return jsonify(message="Select a valid account role."), 400
+    if requested_role == "requester" and not has_requester_role:
+        return jsonify(message="You are not authorized to access this resource."), 403
+    if requested_role == "donor" and not has_donor_role:
+        return jsonify(message="You are not authorized to access this resource."), 403
+    include_requester = has_requester_role and requested_role != "donor"
+    include_donor = has_donor_role and requested_role != "requester"
+    viewer_role = requested_role or (
+        "both" if include_requester and include_donor else user.role
+    )
+    records_by_id = {}
+    if include_requester:
         requester = RequesterDetails.query.filter_by(user_id=user.user_id).first()
-        records = (
-            BloodRequest.query.filter_by(requester_id=requester.requester_id).all()
-            if requester
-            else []
-        )
-    elif user.role == "donor":
+        if requester:
+            records_by_id.update(
+                (record.request_id, record)
+                for record in BloodRequest.query.filter_by(
+                    requester_id=requester.requester_id
+                ).all()
+            )
+    if include_donor:
         donor = DonorDetails.query.filter_by(user_id=user.user_id).first()
-        records = (
-            BloodRequest.query.filter_by(accepted_donor_id=donor.donor_id).all()
-            if donor
-            else []
+        if donor:
+            records_by_id.update(
+                (record.request_id, record)
+                for record in BloodRequest.query.filter_by(
+                    accepted_donor_id=donor.donor_id
+                ).all()
+            )
+    if user.role == "admin":
+        records_by_id.update(
+            (record.request_id, record) for record in BloodRequest.query.all()
         )
-    elif user.role == "admin":
-        records = BloodRequest.query.all()
+        viewer_role = "admin"
     else:
-        return jsonify(message="You are not authorized to access these requests."), 403
+        if not has_requester_role and not has_donor_role:
+            return jsonify(message="You are not authorized to access these requests."), 403
+    records = list(records_by_id.values())
     records.sort(key=lambda item: item.created_at, reverse=True)
     return jsonify(
         [
-            serialize_request(record, viewer_role=user.role, viewer_user_id=user.user_id)
+            serialize_request(record, viewer_role=viewer_role, viewer_user_id=user.user_id)
             for record in records
         ]
     )
@@ -768,7 +828,7 @@ def cancel_request(request_id):
     ).scalar_one_or_none()
     if record is None:
         return jsonify(message="Blood request not found."), 404
-    if user.role not in {"requester", "admin"}:
+    if user.role != "admin" and not user_has_role(user, "requester"):
         return jsonify(message="You cannot cancel this request."), 403
     requester = RequesterDetails.query.filter_by(user_id=user.user_id).first()
     if user.role != "admin" and (
@@ -798,7 +858,7 @@ def complete_request(request_id):
         return jsonify(message="User not found."), 401
     if user.account_status != "active":
         return jsonify(message="Your account is inactive."), 403
-    if user.role not in {"donor", "admin"}:
+    if user.role != "admin" and not user_has_role(user, "donor"):
         return jsonify(message="You are not authorized to complete this request."), 403
     record = db.session.execute(
         db.select(BloodRequest)
@@ -810,9 +870,7 @@ def complete_request(request_id):
     donor = db.session.get(DonorDetails, record.accepted_donor_id) if record.accepted_donor_id else None
     if donor is None or record.request_status != "accepted":
         return jsonify(message="Only an accepted request can be marked completed."), 409
-    if user.role != "admin" and (
-        user.role != "donor" or donor.user_id != user.user_id
-    ):
+    if user.role != "admin" and donor.user_id != user.user_id:
         return jsonify(message="You cannot complete this request."), 403
 
     completed_date = date.today()

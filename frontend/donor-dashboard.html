@@ -47,9 +47,13 @@
         <span class="link-text">Dashboard</span>
       </a>
       <div class="sidebar-divider"></div>
-      <a class="sidebar-link" href="register.html?role=requester">
+      <a class="sidebar-link" data-role-action="requester" href="register.html?role=requester" style="display:none;">
+        <span class="link-icon">📋</span>
+        <span class="link-text">Become a Requester</span>
+      </a>
+      <a class="sidebar-link" data-role-link="requester" href="requester-dashboard.html" style="display:none;">
         <span class="link-icon">🩺</span>
-        <span class="link-text">Register as Requester</span>
+        <span class="link-text">Requester Dashboard</span>
       </a>
       <a class="sidebar-link" href="#" onclick="logout('index.html');return false;">
         <span class="link-icon">🚪</span>

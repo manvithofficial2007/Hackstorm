@@ -1,5 +1,6 @@
 import os
 import re
+import ssl
 from datetime import date, datetime, timedelta
 from functools import wraps
 
@@ -51,10 +52,19 @@ def mysql_database_url():
     ).render_as_string(hide_password=False)
 
 
+database_uri = mysql_database_url()
+database_host = (make_url(database_uri).host or "localhost").lower()
+remote_database = database_host not in {"localhost", "127.0.0.1", "::1"}
+
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path="")
 app.config.update(
-    SQLALCHEMY_DATABASE_URI=mysql_database_url(),
+    SQLALCHEMY_DATABASE_URI=database_uri,
     SQLALCHEMY_TRACK_MODIFICATIONS=False,
+    SQLALCHEMY_ENGINE_OPTIONS=(
+        {"connect_args": {"ssl": ssl.create_default_context()}}
+        if remote_database
+        else {}
+    ),
     SEND_FILE_MAX_AGE_DEFAULT=0,
     SECRET_KEY=os.getenv("SECRET_KEY") or os.urandom(32),
     JWT_SECRET_KEY=os.getenv("JWT_SECRET_KEY") or os.urandom(32),

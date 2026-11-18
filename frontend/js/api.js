@@ -119,8 +119,12 @@ async function validateSession() {
 
       const currentUser = getCurrentUser();
       const user = result.data.user;
-      if (currentUser?.role && (user.roles || [user.role]).includes(currentUser.role)) {
-        user.role = currentUser.role;
+      const activeRole = currentUser?.role || user.role || (Array.isArray(user.roles) ? user.roles[0] : user.roles);
+      if (activeRole) {
+        user.role = activeRole;
+        user.roles = Array.isArray(user.roles) && user.roles.length
+          ? [...new Set(user.roles.concat(activeRole))]
+          : [activeRole];
       }
       saveSession(token, user);
       return true;

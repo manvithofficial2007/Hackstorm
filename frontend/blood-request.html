@@ -14,17 +14,17 @@
 
 <!-- NAVBAR -->
 <nav class="navbar">
-  <div class="container navbar-inner">
-    <a class="navbar-brand" href="index.html">
+  <div class="container navbar-inner" style="display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:16px;">
+    <a class="navbar-brand" href="index.html" style="justify-self:start;">
       <span class="brand-icon" aria-hidden="true">🩸</span>
       Blood Bridge
     </a>
-    <ul class="navbar-nav">
+    <ul class="navbar-nav" style="justify-self:center; margin:0 auto;">
       <li><a class="nav-link" href="index.html">Home</a></li>
-      <li><a class="nav-link" href="blood-banks.html">Find Blood</a></li>
-      <li><a class="nav-link" href="donor-register.html">Become a Donor</a></li>
+      <li><a class="nav-link" data-auth-hide="true" href="blood-banks.html">Find Blood</a></li>
+      <li><a class="nav-link" data-auth-hide="true" href="donor-register.html">Become a Donor</a></li>
     </ul>
-    <div class="navbar-actions">
+    <div class="navbar-actions" style="justify-self:end;">
       <a id="nav-login" class="nav-login btn btn-outline btn-sm" href="login.html">Log In</a>
       <a class="nav-signup btn btn-primary btn-sm" href="register.html">Sign Up</a>
     </div>
@@ -33,8 +33,8 @@
 </nav>
 <div class="nav-overlay" id="nav-overlay">
   <a class="nav-link" href="index.html">Home</a>
-  <a class="nav-link" href="blood-banks.html">Find Blood</a>
-  <a class="nav-link" href="donor-register.html">Become a Donor</a>
+  <a class="nav-link" data-auth-hide="true" href="blood-banks.html">Find Blood</a>
+  <a class="nav-link" data-auth-hide="true" href="donor-register.html">Become a Donor</a>
   <div class="navbar-actions"><a class="nav-login btn btn-outline" href="login.html">Log In</a></div>
 </div>
 
@@ -157,9 +157,14 @@
 
         <form id="blood-request-form" novalidate>
 
-          <div class="form-section-title" style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--color-text-muted);margin-bottom:12px;">Patient / Attender Information</div>
-
           <div class="form-grid">
+            <div class="form-group span-2">
+              <label for="req-patient-name">Patient name <span class="required">*</span></label>
+              <input class="form-control" type="text" id="req-patient-name" placeholder="Enter the patient's name" maxlength="150" required />
+              <span class="field-error" id="req-patient-name-error"></span>
+              <small class="text-muted">This name is private and will not be shown to donors.</small>
+            </div>
+
             <div class="form-group">
               <label for="req-age">Patient age <span class="required">*</span></label>
               <input class="form-control" type="number" id="req-age" placeholder="Years" min="0" max="120" required />
@@ -170,6 +175,16 @@
               <label for="req-contact">Contact number <span class="required">*</span></label>
               <input class="form-control" type="tel" id="req-contact" placeholder="10-digit mobile" required />
               <span class="field-error" id="req-contact-error"></span>
+            </div>
+
+            <div class="form-group">
+              <label for="req-urgency">Required blood by <span class="required">*</span></label>
+              <select class="form-control" id="req-urgency" required>
+                <option value="high">ASAP / within 2 hours</option>
+                <option value="medium">Within 6 hours</option>
+                <option value="low">Within 24 hours</option>
+              </select>
+              <span class="field-error" id="req-urgency-error"></span>
             </div>
 
             <div class="form-group span-2">

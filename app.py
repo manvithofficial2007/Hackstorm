@@ -396,10 +396,14 @@ def serialize_request(record, viewer_role=None, viewer_user_id=None):
         and accepted_donor is not None
         and accepted_donor.user_id == viewer_user_id
     )
-    requester_view = viewer_role in {"requester", "both"}
+    requester_view = (
+        viewer_role in {"requester", "both"}
+        and viewer_user_id is not None
+        and record.requester.user_id == viewer_user_id
+    )
     admin_view = viewer_role == "admin"
 
-    if requester_view or admin_view or assigned_donor_view:
+    if requester_view or admin_view:
         payload.update(patient=record.patient_name, age=record.patient_age)
 
     if accepted_donor and record.request_status in {"accepted", "completed"}:
@@ -412,7 +416,13 @@ def serialize_request(record, viewer_role=None, viewer_user_id=None):
                 "city": donor_user.city or "",
                 "phone": donor_user.phone_number,
             }
-        if assigned_donor_view or admin_view:
+        if assigned_donor_view:
+            requester_user = record.requester.user
+            payload["attender"] = {
+                "name": requester_user.full_name,
+                "phone": requester_user.phone_number,
+            }
+        if admin_view:
             requester_user = record.requester.user
             payload["requester"] = {
                 "name": requester_user.full_name,
@@ -590,7 +600,10 @@ def register_donor():
         eligible_status="eligible",
     )
     user.donor = donor
-    donor.eligible_status = "eligible" if donor_is_eligible(donor) else "ineligible"
+    eligible = donor_is_eligible(donor)
+    donor.eligible_status = "eligible" if eligible else "ineligible"
+    if not eligible:
+        donor.availability_status = "unavailable"
     try:
         db.session.add(user)
         db.session.commit()
@@ -608,6 +621,7 @@ def donor_profile():
     donor = DonorDetails.query.filter_by(user_id=user.user_id).first()
     if donor is None:
         return jsonify(message="Donor profile not found."), 404
+    eligible = donor_is_eligible(donor)
     next_date = (
         donor.last_donation_date + timedelta(days=DONATION_INTERVAL_DAYS)
         if donor.last_donation_date
@@ -620,7 +634,8 @@ def donor_profile():
         phone=user.phone_number,
         blood_group=donor.blood_group,
         city=user.city,
-        available=donor.availability_status == "available",
+        available=donor.availability_status == "available" and eligible,
+        eligible=eligible,
         last_donation=donor.last_donation_date.isoformat() if donor.last_donation_date else None,
         next_eligible=next_date.isoformat() if next_date else None,
         total_donations=DonationHistory.query.filter_by(donor_id=donor.donor_id).count(),
@@ -634,10 +649,19 @@ def donor_availability():
     if donor is None:
         return jsonify(message="Donor profile not found."), 404
     value = json_body().get("available")
-    donor.availability_status = "available" if value is True else "unavailable"
-    donor.eligible_status = "eligible" if donor_is_eligible(donor) else "ineligible"
+    if not isinstance(value, bool):
+        return jsonify(message="Availability must be true or false."), 400
+
+    eligible = donor_is_eligible(donor)
+    donor.eligible_status = "eligible" if eligible else "ineligible"
+    if value and not eligible:
+        donor.availability_status = "unavailable"
+        db.session.commit()
+        return jsonify(message=INELIGIBLE_MESSAGE, available=False, eligible=False), 400
+
+    donor.availability_status = "available" if value else "unavailable"
     db.session.commit()
-    return jsonify(message="Availability updated.", available=value is True)
+    return jsonify(message="Availability updated.", available=value, eligible=eligible)
 
 
 @app.get("/api/donors/incoming-requests")
@@ -647,7 +671,12 @@ def donor_incoming_requests():
     donor = DonorDetails.query.filter_by(user_id=user.user_id).first()
     if donor is None:
         return jsonify(message="Donor profile not found."), 404
-    if donor.availability_status != "available" or not donor_is_eligible(donor):
+    donor_city = (donor.user.city or "").strip().lower()
+    if (
+        donor.availability_status != "available"
+        or not donor_is_eligible(donor)
+        or not donor_city
+    ):
         return jsonify([])
 
     records = (
@@ -655,6 +684,7 @@ def donor_incoming_requests():
             request_status="pending",
             blood_group=donor.blood_group,
         )
+        .filter(db.func.lower(db.func.trim(BloodRequest.city)) == donor_city)
         .order_by(BloodRequest.created_at.desc())
         .all()
     )
@@ -678,12 +708,22 @@ def create_blood_request():
         return jsonify(message="Patient age and required units must be numbers."), 400
 
     blood_group = str(data.get("blood_group") or "").strip().upper()
+    patient_name = str(data.get("patient_name") or "").strip()
     hospital = str(data.get("hospital") or data.get("hospital_name") or "").strip()
     city = str(data.get("city") or user.city or "").strip()
     urgency = str(data.get("urgency") or "medium").lower()
     valid_groups = {"A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"}
-    if patient_age < 1 or units < 1 or blood_group not in valid_groups or not hospital or not city:
-        return jsonify(message="Valid patient age, blood group, units, hospital and city are required."), 400
+    if (
+        not patient_name
+        or patient_age < 1
+        or units < 1
+        or blood_group not in valid_groups
+        or not hospital
+        or not city
+    ):
+        return jsonify(
+            message="Patient name, age, blood group, units, hospital and city are required."
+        ), 400
     if urgency not in {"low", "medium", "high"}:
         return jsonify(message="Urgency must be low, medium or high."), 400
 
@@ -692,7 +732,7 @@ def create_blood_request():
         return jsonify(message="Requester profile not found."), 400
     record = BloodRequest(
         requester_id=requester.requester_id,
-        patient_name=str(data.get("patient_name") or user.full_name).strip(),
+        patient_name=patient_name,
         patient_age=patient_age,
         blood_group=blood_group,
         required_units=units,
@@ -797,6 +837,8 @@ def accept_request(request_id):
         return jsonify(message="This request has already been accepted or is unavailable."), 409
     if record.blood_group != donor.blood_group:
         return jsonify(message="This request does not match your blood group."), 403
+    if (record.city or "").strip().lower() != (donor.user.city or "").strip().lower():
+        return jsonify(message="This request is only available to donors in the same city."), 403
 
     record.request_status = "accepted"
     record.accepted_donor_id = donor.donor_id
@@ -877,6 +919,7 @@ def complete_request(request_id):
     record.request_status = "completed"
     donor.last_donation_date = completed_date
     donor.eligible_status = "ineligible"
+    donor.availability_status = "unavailable"
     db.session.add(
         DonationHistory(
             donor_id=donor.donor_id,

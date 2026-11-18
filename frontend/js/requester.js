@@ -336,8 +336,10 @@ async function handleNotifySubmit(e) {
   hideAlert('request-alert');
 
   const checks = [
+    validateRequired('req-patient-name', 'Patient name is required.'),
     validateRequired('req-age',      'Age is required.'),
     validatePhone('req-contact'),
+    validateRequired('req-urgency', 'Required blood timing is required.'),
     validateRequired('req-hospital', 'Hospital name is required.'),
   ];
   if (checks.some(v => !v)) return;
@@ -346,11 +348,13 @@ async function handleNotifySubmit(e) {
   const restore = setButtonLoading(btn, 'Notifying…');
 
   const payload = {
+    patient_name: document.getElementById('req-patient-name').value.trim(),
     age:         document.getElementById('req-age').value,
     blood_group: _searchParams.blood_group,
     units:       _searchParams.units,
     city:        _searchParams.city,
     contact:     document.getElementById('req-contact').value.trim(),
+    urgency:     document.getElementById('req-urgency').value,
     hospital:    document.getElementById('req-hospital').value.trim(),
     notes:       document.getElementById('req-notes')?.value.trim() || '',
   };

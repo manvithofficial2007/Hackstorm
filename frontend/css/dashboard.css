@@ -226,6 +226,39 @@ tbody tr:hover { background: var(--color-surface); }
 .profile-meta { font-size: 14px; color: var(--color-text-muted); }
 .profile-tags { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 
+/* ── Donor profile tags ───────────────────────────────────── */
+.donor-blood-tag,
+.donor-availability-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.donor-blood-tag {
+  background: var(--color-primary-light);
+  color: var(--color-primary-dark);
+  border: 1px solid #f3c6cc;
+}
+.donor-availability-tag::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.donor-availability-tag.is-available {
+  background: var(--color-success-light);
+  color: var(--color-success);
+}
+.donor-availability-tag.is-unavailable {
+  background: var(--color-surface-2);
+  color: var(--color-text-muted);
+}
+
 /* ── Blood group badge ────────────────────────────────────── */
 .blood-badge {
   display: inline-flex;
@@ -280,6 +313,8 @@ tbody tr:hover { background: var(--color-surface); }
 }
 .toggle input:checked + .toggle-slider { background: var(--color-success); }
 .toggle input:checked + .toggle-slider::before { transform: translateX(20px); }
+.toggle.is-disabled { cursor: not-allowed; pointer-events: none; opacity: .6; }
+.toggle input:disabled + .toggle-slider { cursor: not-allowed; background: var(--color-border); }
 
 /* ── Request cards (donor view) ───────────────────────────── */
 .request-cards-grid {

@@ -167,23 +167,35 @@ async function updateNavbarAuth() {
     return;
   }
 
+  const currentRole = user.role || (Array.isArray(user.roles) ? user.roles[0] : user.roles);
   loginLinks.forEach(link => { link.style.display = 'none'; });
   signupLinks.forEach(link => { link.style.display = 'none'; });
   userMenus.forEach(menu => { menu.style.display = 'flex'; });
+  document.querySelectorAll('[data-auth-hide]').forEach(link => { link.style.display = 'none'; });
+  document.querySelectorAll('[data-role-hide]').forEach(element => {
+    element.style.display = element.dataset.roleHide === currentRole ? 'none' : '';
+  });
   userNameElements.forEach(element => {
     element.textContent = (user.name || '').split(' ')[0];
   });
 
-  const dashboardLink = getDashboardUrl(user.role);
+  const dashboardLink = getDashboardUrl(currentRole);
   document.querySelectorAll('.nav-dashboard-link').forEach(link => {
     link.href = dashboardLink;
   });
-  const roles = user.roles || [user.role];
+  const activeRole = currentRole || (Array.isArray(user.roles) ? user.roles[0] : user.role);
+  const roles = Array.isArray(user.roles) && user.roles.length ? user.roles : [currentRole];
   document.querySelectorAll('[data-role-link]').forEach(link => {
-    link.style.display = roles.includes(link.dataset.roleLink) ? '' : 'none';
+    const isCurrentRoleLink = link.dataset.roleLink === activeRole;
+    link.style.display = isCurrentRoleLink ? '' : 'none';
   });
   document.querySelectorAll('[data-role-action]').forEach(link => {
-    link.style.display = roles.includes(link.dataset.roleAction) ? 'none' : '';
+    const targetRole = link.dataset.roleAction;
+    const canRegisterOppositeRole =
+      ['requester', 'donor'].includes(activeRole) &&
+      targetRole !== activeRole &&
+      !roles.includes(targetRole);
+    link.style.display = canRegisterOppositeRole ? '' : 'none';
   });
 }
 
@@ -191,6 +203,8 @@ function showLoggedOutNavbar() {
   document.querySelectorAll('.nav-login').forEach(link => { link.style.display = ''; });
   document.querySelectorAll('.nav-signup').forEach(link => { link.style.display = ''; });
   document.querySelectorAll('.nav-user-menu').forEach(menu => { menu.style.display = 'none'; });
+  document.querySelectorAll('[data-auth-hide]').forEach(link => { link.style.display = ''; });
+  document.querySelectorAll('[data-role-hide]').forEach(element => { element.style.display = ''; });
 }
 
 function getDashboardUrl(role) {
@@ -201,6 +215,25 @@ function getDashboardUrl(role) {
     blood_bank: 'blood-bank-dashboard.html',
   };
   return dashboards[role] || 'index.html';
+}
+
+function handleHomeRequestBloodClick(event) {
+  event.preventDefault();
+  const loginUrl = 'login.html?role=requester&next=blood-request.html';
+  const user = getCurrentUser();
+
+  if (!isLoggedIn()) {
+    window.location.href = loginUrl;
+    return;
+  }
+
+  if (user?.role === 'requester') {
+    window.location.href = 'blood-request.html';
+    return;
+  }
+
+  clearSession();
+  window.location.href = loginUrl;
 }
 
 // ---------------------------------------------------------------------------
@@ -267,13 +300,24 @@ async function handleLoginSubmit(e) {
     showAlert('login-alert', `This account is not registered as ${selectedRole}. Select an available role and try again.`);
     return;
   }
-  if (selectedRole) user.role = selectedRole;
 
-  saveSession(result.data.token, user);
-  showToast('Welcome back, ' + user.name.split(' ')[0] + '!', 'success');
+  const activeRole = selectedRole || user.role;
+  const sessionUser = {
+    ...user,
+    role: activeRole,
+    roles: Array.isArray(user.roles) && user.roles.length ? [...new Set(user.roles.concat(activeRole))] : [activeRole],
+  };
 
-  const role = user.role;
+  saveSession(result.data.token, sessionUser);
+  showToast('Welcome back, ' + sessionUser.name.split(' ')[0] + '!', 'success');
+
+  const role = sessionUser.role;
   setTimeout(() => {
+    const nextPage = new URLSearchParams(window.location.search).get('next');
+    if (role === 'requester' && nextPage === 'blood-request.html') {
+      window.location.href = nextPage;
+      return;
+    }
     if (role === 'donor')           window.location.href = 'donor-dashboard.html';
     else if (role === 'admin')      window.location.href = 'admin-dashboard.html';
     else if (role === 'blood_bank') window.location.href = 'blood-bank-dashboard.html';
@@ -366,6 +410,12 @@ document.addEventListener('DOMContentLoaded', () => {
   initPasswordToggle('login-password', 'toggle-login-pwd');
   initPasswordToggle('reg-password', 'toggle-reg-pwd');
   initPasswordToggle('reg-confirm', 'toggle-reg-confirm');
+
+  const loginRole = document.getElementById('login-role');
+  const requestedRole = new URLSearchParams(window.location.search).get('role');
+  if (loginRole && ['requester', 'donor'].includes(requestedRole)) {
+    loginRole.value = requestedRole;
+  }
 
   const loginForm = document.getElementById('login-form');
   if (loginForm) loginForm.addEventListener('submit', handleLoginSubmit);

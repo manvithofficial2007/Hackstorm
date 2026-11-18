@@ -193,6 +193,7 @@ async function handleDonorRegisterSubmit(e) {
 
 // ── Donor Dashboard ────────────────────────────────────────
 let _incomingRequests = [];
+let _donorCity = '';
 
 async function initDonorDashboard() {
   if (!document.getElementById('incoming-grid')) return;
@@ -206,8 +207,8 @@ async function initDonorDashboard() {
     if (nameEl)    nameEl.textContent    = user.name.split(' ')[0];
   }
 
-  loadDonorProfile();
-  loadIncomingRequests();
+  await loadDonorProfile();
+  await loadIncomingRequests();
   loadDonationHistory();
   window.setInterval(() => {
     loadIncomingRequests(true);
@@ -220,6 +221,7 @@ async function loadDonorProfile() {
   if (!result.ok) return;
 
   const donor = result.data;
+  _donorCity = (donor.city || '').trim().toLowerCase();
 
   // Avatar initials
   const avatar = document.getElementById('profile-avatar');
@@ -228,18 +230,41 @@ async function loadDonorProfile() {
   const nameEl  = document.getElementById('profile-name');
   const metaEl  = document.getElementById('profile-meta');
   const tagsEl  = document.getElementById('profile-tags');
+  const eligible = typeof donor.eligible === 'boolean'
+    ? donor.eligible
+    : isDonorEligibleFromProfile(donor);
+  const available = eligible && !!donor.available;
 
   if (nameEl) nameEl.textContent = donor.name || '—';
   if (metaEl) metaEl.innerHTML   = `${escHtml(donor.email)} · ${escHtml(donor.phone)}`;
   if (tagsEl) tagsEl.innerHTML   = `
-    <span class="blood-badge">${escHtml(donor.blood_group)}</span>
-    <span class="badge badge-info">${escHtml(donor.city)}</span>
-    <span class="badge ${donor.available ? 'badge-accepted' : 'badge-cancelled'}">${donor.available ? 'Available' : 'Unavailable'}</span>
+    <span class="donor-blood-tag">${escHtml(donor.blood_group)}</span>
+    <span class="donor-availability-tag ${available ? 'is-available' : 'is-unavailable'}">${available ? 'Available' : 'Unavailable'}</span>
   `;
 
   // Availability toggle
   const toggle = document.getElementById('availability-toggle');
-  if (toggle) toggle.checked = !!donor.available;
+  if (toggle) {
+    toggle.checked = available;
+    toggle.disabled = !eligible;
+    if (toggle.parentElement) {
+      toggle.parentElement.classList.toggle('is-disabled', !eligible);
+      toggle.parentElement.title = eligible
+        ? 'Toggle your donation availability'
+        : 'Availability is locked until the 90-day recovery period ends';
+    }
+  }
+  const availabilityLabel = document.getElementById('availability-label');
+  if (availabilityLabel) {
+    availabilityLabel.textContent = eligible ? 'Available to donate' : 'Unavailable during recovery period';
+  }
+  const lockMessage = document.getElementById('availability-lock-message');
+  if (lockMessage) {
+    lockMessage.textContent = donor.next_eligible
+      ? `Available again on ${formatDate(donor.next_eligible)}`
+      : 'You are not currently eligible to donate.';
+    lockMessage.style.display = eligible ? 'none' : 'block';
+  }
 
   // Dates
   const lastEl = document.getElementById('last-donation-date');
@@ -252,12 +277,26 @@ async function loadDonorProfile() {
   if (statDon) statDon.textContent = donor.total_donations ?? 0;
 }
 
+function isDonorEligibleFromProfile(donor) {
+  if (!donor.last_donation) return true;
+  if (!donor.next_eligible) return false;
+
+  const nextEligibleDate = new Date(`${donor.next_eligible}T00:00:00`);
+  if (Number.isNaN(nextEligibleDate.getTime())) return false;
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return today >= nextEligibleDate;
+}
+
 async function toggleAvailability(available) {
+  const toggle = document.getElementById('availability-toggle');
+  if (toggle?.disabled && available) return;
+
   const result = await apiUpdateDonorAvailability(available);
   if (!result.ok) {
-    showToast('Failed to update availability.', 'error');
+    showToast(result.data?.message || 'Failed to update availability.', 'error');
     // Revert toggle
-    const toggle = document.getElementById('availability-toggle');
     if (toggle) toggle.checked = !available;
     return;
   }
@@ -271,6 +310,16 @@ async function loadIncomingRequests(silent = false) {
   const grid      = document.getElementById('incoming-grid');
   const statPend  = document.getElementById('stat-pending-resp');
 
+  if (!_donorCity) {
+    _incomingRequests = [];
+    if (loading) loading.style.display = 'none';
+    if (grid) grid.innerHTML = '';
+    if (empty) empty.style.display = 'block';
+    if (container) container.style.display = 'none';
+    if (statPend) statPend.textContent = '0';
+    return;
+  }
+
   const result = await apiGetIncomingRequests();
 
   if (loading)   loading.style.display   = 'none';
@@ -279,7 +328,9 @@ async function loadIncomingRequests(silent = false) {
     return;
   }
 
-  _incomingRequests = result.data;
+  _incomingRequests = result.data.filter(request =>
+    (request.city || '').trim().toLowerCase() === _donorCity
+  );
   if (statPend) statPend.textContent = _incomingRequests.length;
 
   if (!_incomingRequests.length) {
@@ -342,7 +393,7 @@ async function acceptRequest(requestId) {
   }
 
   await Promise.all([loadIncomingRequests(true), loadDonationHistory(true)]);
-  showToast('Request accepted! Please coordinate with the patient.', 'success');
+  showToast('Request accepted! Please coordinate with the attender.', 'success');
 }
 
 async function loadDonationHistory(silent = false) {
@@ -375,9 +426,9 @@ async function loadDonationHistory(silent = false) {
   if (tbody) {
     tbody.innerHTML = accepted.map(req => `
       <tr>
-        <td><strong>${escHtml(req.patient)}</strong><br/>
-          <span style="font-size:12px; color:var(--color-text-muted);">${escHtml(req.requester?.name || 'Requester')}</span>
-          ${req.requester?.phone ? `<br/><a href="tel:${escHtml(req.requester.phone)}">${escHtml(req.requester.phone)}</a>` : ''}
+        <td><strong>${escHtml(req.attender?.name || 'Attender')}</strong><br/>
+          <span style="font-size:12px; color:var(--color-text-muted);">Attender</span>
+          ${req.attender?.phone ? `<br/><a href="tel:${escHtml(req.attender.phone)}">${escHtml(req.attender.phone)}</a>` : ''}
         </td>
         <td><span class="blood-badge blood-badge-sm">${escHtml(req.blood_group)}</span></td>
         <td>${escHtml(req.units)}</td>

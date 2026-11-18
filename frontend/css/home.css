@@ -316,7 +316,8 @@
 /* ── Feature Cards ────────────────────────────────────────── */
 .bb-features { background: #fdf5f5; padding: 56px 0; }
 .bb-features-grid {
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px;
+  display: grid; grid-template-columns: repeat(3, minmax(0, 220px));
+  justify-content: center; gap: 24px;
 }
 .bb-feat-card {
   background: #fff; border: 1px solid #f0d8da;
@@ -412,9 +413,10 @@
 .bb-marquee-inner {
   display: flex; align-items: center; gap: 32px;
   width: max-content;
-  animation: bb-marquee 22s linear infinite;
-  font-size: 16px; font-weight: 700; color: #fff;
-  font-style: italic; white-space: nowrap;
+  animation: bb-marquee 30s linear infinite;
+  font-size: 13px; font-weight: 600; color: rgba(255,255,255,0.94);
+  font-style: normal; letter-spacing: 0.1em; text-transform: uppercase;
+  white-space: nowrap;
 }
 .bb-marquee-track:hover .bb-marquee-inner { animation-play-state: paused; }
 .bb-marquee-dot { opacity: 0.5; font-style: normal; }
@@ -428,7 +430,7 @@
 .bb-footer { background: #1a1a1a; padding: 20px 0; }
 .bb-footer-inner {
   display: flex; align-items: center;
-  justify-content: space-between; flex-wrap: wrap; gap: 16px;
+  justify-content: center; flex-wrap: wrap; gap: 16px;
 }
 .bb-footer-copy { font-size: 14px; color: #ccc; }
 .bb-footer-socials { display: flex; align-items: center; gap: 10px; }
@@ -448,7 +450,8 @@
 
 /* ── Responsive ───────────────────────────────────────────── */
 @media (max-width: 1000px) {
-  .bb-features-grid { grid-template-columns: repeat(2, 1fr); }
+  .bb-features-grid { grid-template-columns: repeat(2, minmax(0, 220px)); justify-content: center; }
+  .bb-feat-card:last-child { grid-column: 1 / -1; justify-self: center; width: 220px; }
   .bb-how-grid {
     grid-template-columns: 1fr;
     max-width: 400px;
@@ -470,6 +473,7 @@
 
 @media (max-width: 600px) {
   .bb-features-grid { grid-template-columns: 1fr 1fr; gap: 16px; }
+  .bb-feat-card:last-child { width: calc(50% - 8px); }
   .bb-hero          { padding: 48px 0 40px; }
   .bb-feat-card     { padding: 24px 16px; }
   .bb-marquee-inner { font-size: 14px; }
@@ -477,5 +481,6 @@
 
 @media (max-width: 420px) {
   .bb-features-grid { grid-template-columns: 1fr; }
+  .bb-feat-card:last-child { width: auto; }
   .bb-footer-inner  { flex-direction: column; align-items: center; text-align: center; }
 }

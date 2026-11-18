@@ -1,7 +1,7 @@
 CREATE DATABASE IF NOT EXISTS blood_bridge CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE blood_bridge;
 
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
     user_id BIGINT NOT NULL AUTO_INCREMENT,
     full_name VARCHAR(150) NOT NULL,
     email VARCHAR(150) NOT NULL,
@@ -20,7 +20,7 @@ CREATE TABLE users (
     KEY idx_users_pincode (pincode)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE donor_details (
+CREATE TABLE IF NOT EXISTS donor_details (
     donor_id BIGINT NOT NULL AUTO_INCREMENT,
     user_id BIGINT NOT NULL,
     age INT NOT NULL,
@@ -38,7 +38,7 @@ CREATE TABLE donor_details (
     CONSTRAINT chk_donor_age CHECK (age >= 18)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE requester_details (
+CREATE TABLE IF NOT EXISTS requester_details (
     requester_id BIGINT NOT NULL AUTO_INCREMENT,
     user_id BIGINT NOT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -47,7 +47,7 @@ CREATE TABLE requester_details (
     CONSTRAINT fk_requester_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE blood_requests (
+CREATE TABLE IF NOT EXISTS blood_requests (
     request_id BIGINT NOT NULL AUTO_INCREMENT,
     requester_id BIGINT NOT NULL,
     patient_name VARCHAR(150) NOT NULL,
@@ -76,7 +76,7 @@ CREATE TABLE blood_requests (
     CONSTRAINT chk_req_age CHECK (patient_age > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE blood_banks (
+CREATE TABLE IF NOT EXISTS blood_banks (
     blood_bank_id BIGINT NOT NULL AUTO_INCREMENT,
     blood_bank_name VARCHAR(150) NOT NULL,
     address VARCHAR(255) NOT NULL,
@@ -92,7 +92,7 @@ CREATE TABLE blood_banks (
     KEY idx_blood_bank_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE blood_bank_stock (
+CREATE TABLE IF NOT EXISTS blood_bank_stock (
     stock_id BIGINT NOT NULL AUTO_INCREMENT,
     blood_bank_id BIGINT NOT NULL,
     blood_group VARCHAR(10) NOT NULL,
@@ -105,7 +105,7 @@ CREATE TABLE blood_bank_stock (
     CONSTRAINT chk_stock_units CHECK (available_units >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE donation_history (
+CREATE TABLE IF NOT EXISTS donation_history (
     donation_id BIGINT NOT NULL AUTO_INCREMENT,
     donor_id BIGINT NOT NULL,
     blood_group VARCHAR(10) NOT NULL,
@@ -118,7 +118,7 @@ CREATE TABLE donation_history (
     CONSTRAINT fk_donation_donor FOREIGN KEY (donor_id) REFERENCES donor_details(donor_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE notifications (
+CREATE TABLE IF NOT EXISTS notifications (
     notification_id BIGINT NOT NULL AUTO_INCREMENT,
     user_id BIGINT NOT NULL,
     request_id BIGINT NULL,
@@ -134,7 +134,7 @@ CREATE TABLE notifications (
     CONSTRAINT fk_notification_request FOREIGN KEY (request_id) REFERENCES blood_requests(request_id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE device_tokens (
+CREATE TABLE IF NOT EXISTS device_tokens (
     token_id BIGINT NOT NULL AUTO_INCREMENT,
     user_id BIGINT NOT NULL,
     fcm_token VARCHAR(255) NOT NULL,

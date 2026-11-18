@@ -20,19 +20,19 @@
       Blood Bridge
     </a>
     <ul class="navbar-nav">
-      <li><a class="nav-link" href="blood-banks.html">Find Blood</a></li>
+      <li><a class="nav-link" data-auth-hide="true" href="blood-banks.html">Find Blood</a></li>
     </ul>
     <div class="navbar-actions">
-      <a class="nav-dashboard-link" href="donor-dashboard.html" style="font-size:14px; color:var(--color-text-muted); text-decoration:none;">Hello, <strong class="nav-user-name" id="nav-user-name">Donor</strong></a>
-      <button class="btn btn-ghost btn-sm" onclick="logout('index.html')">Log Out</button>
+      <a class="nav-dashboard-link" href="donor-dashboard.html">Hello, <strong class="nav-user-name" id="nav-user-name">Donor</strong></a>
+      <button class="btn btn-ghost btn-sm btn-logout" onclick="logout('index.html')">Log Out</button>
     </div>
     <button class="hamburger" id="hamburger" aria-label="Open menu"><span></span><span></span><span></span></button>
   </div>
 </nav>
 <div class="nav-overlay" id="nav-overlay">
-  <a class="nav-link" href="blood-banks.html">Find Blood</a>
+  <a class="nav-link" data-auth-hide="true" href="blood-banks.html">Find Blood</a>
   <div class="navbar-actions">
-    <button class="btn btn-ghost" onclick="logout('index.html')">Log Out</button>
+    <button class="btn btn-ghost btn-logout" onclick="logout('index.html')">Log Out</button>
   </div>
 </div>
 
@@ -70,7 +70,10 @@
         <p class="dash-subtitle" id="donor-welcome">Welcome back!</p>
       </div>
       <div class="toggle-wrap" id="availability-toggle-wrap">
-        <span class="toggle-label">Available to donate</span>
+        <div>
+          <span class="toggle-label" id="availability-label">Available to donate</span>
+          <small id="availability-lock-message" style="display:none; color:var(--color-danger);"></small>
+        </div>
         <label class="toggle" title="Toggle your donation availability">
           <input type="checkbox" id="availability-toggle" onchange="toggleAvailability(this.checked)" />
           <span class="toggle-slider"></span>

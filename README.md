@@ -30,7 +30,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 
 1. Start MySQL Server.
 2. Open `database\blood_bridge_schema.sql` from MySQL Workbench.
-3. Execute the full script. It creates the empty `blood_bridge` database and its tables.
+3. Execute the full script. It creates the empty `blood_bridge` database and its tables. Re-running the script is safe because each table uses `IF NOT EXISTS`.
 
 The schema does not insert sample dashboard records. Register real accounts and blood banks through the app.
 
@@ -51,7 +51,7 @@ $env:MYSQL_PORT = "3306"
 $env:MYSQL_USER = "root"
 $env:MYSQL_PASSWORD = "YOUR_MYSQL_PASSWORD"
 $env:MYSQL_DATABASE = "blood_bridge"
-python app.py
+
 ```
 
 Keep that PowerShell window open while using the app. The environment settings apply to that window only. Do not put database credentials in frontend files or commit them to source control.

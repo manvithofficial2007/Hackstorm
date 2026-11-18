@@ -25,16 +25,14 @@
 
     <ul class="navbar-nav" role="list">
       <li><a class="nav-link active" href="index.html">Home</a></li>
-      <li><a class="nav-link" href="blood-banks.html">Find Blood</a></li>
-      <li><a class="nav-link" href="donor-register.html">Become a Donor</a></li>
     </ul>
 
     <div class="navbar-actions">
       <a id="nav-login" class="nav-login btn btn-outline btn-sm" href="login.html">Log In</a>
       <a class="nav-signup btn btn-primary btn-sm" href="register.html">Sign Up</a>
       <div id="nav-user-menu" class="nav-user-menu" style="display:none; align-items:center; gap:10px;">
-        <a class="nav-dashboard-link" href="requester-dashboard.html" style="font-size:14px; color:var(--color-text-muted); text-decoration:none;">Hello, <strong class="nav-user-name" id="nav-user-name"></strong></a>
-        <button class="btn btn-ghost btn-sm" onclick="logout()">Log Out</button>
+        <a class="nav-dashboard-link" href="requester-dashboard.html">Hello, <strong class="nav-user-name" id="nav-user-name"></strong></a>
+        <button class="btn btn-ghost btn-sm btn-logout" onclick="logout()">Log Out</button>
       </div>
     </div>
 
@@ -47,14 +45,12 @@
 <!-- Mobile nav overlay -->
 <div class="nav-overlay" id="nav-overlay" role="dialog" aria-label="Mobile navigation">
   <a class="nav-link" href="index.html">Home</a>
-  <a class="nav-link" href="blood-banks.html">Find Blood</a>
-  <a class="nav-link" href="donor-register.html">Become a Donor</a>
   <div class="navbar-actions" style="flex-direction:column; align-items:stretch; gap:10px; margin-top:12px;">
     <a class="nav-login btn btn-outline" href="login.html">Log In</a>
     <a class="nav-signup btn btn-primary" href="register.html">Sign Up</a>
     <div class="nav-user-menu" style="display:none; flex-direction:column; gap:10px;">
-      <a class="nav-dashboard-link" href="requester-dashboard.html" style="font-size:14px; color:var(--color-text-muted); text-decoration:none;">Hello, <strong class="nav-user-name" id="nav-user-name-mobile"></strong></a>
-      <button class="btn btn-ghost" onclick="logout()">Log Out</button>
+      <a class="nav-dashboard-link" href="requester-dashboard.html">Hello, <strong class="nav-user-name" id="nav-user-name-mobile"></strong></a>
+      <button class="btn btn-ghost btn-logout" onclick="logout()">Log Out</button>
     </div>
   </div>
 </div>
@@ -90,12 +86,12 @@
       </p>
 
       <div class="bb-hero-actions">
-        <a class="btn btn-primary btn-lg bb-btn-donor bb-ripple" href="donor-register.html">
+        <a class="btn btn-primary btn-lg bb-btn-donor bb-ripple" data-auth-hide="true" href="donor-register.html">
           <svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18" aria-hidden="true"><path d="M10 2C6.69 2 4 4.69 4 8c0 5 6 10 6 10s6-5 6-10c0-3.31-2.69-6-6-6zm0 8a2 2 0 110-4 2 2 0 010 4z"/></svg>
           Register as Donor
           <svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16" aria-hidden="true"><path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd"/></svg>
         </a>
-        <a class="btn btn-outline btn-lg bb-btn-request bb-ripple" href="blood-request.html">
+        <a class="btn btn-outline btn-lg bb-btn-request bb-ripple" data-role-hide="donor" href="login.html?role=requester&amp;next=blood-request.html" onclick="handleHomeRequestBloodClick(event)">
           <svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18" aria-hidden="true"><path d="M9 6a3 3 0 11-6 0 3 3 0 016 0zM17 6a3 3 0 11-6 0 3 3 0 016 0zM12.93 17c.046-.327.07-.66.07-1a6.97 6.97 0 00-1.5-4.33A5 5 0 0119 16v1h-6.07zM6 11a5 5 0 015 5v1H1v-1a5 5 0 015-5z"/></svg>
           Request Blood
           <svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16" aria-hidden="true"><path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd"/></svg>
@@ -199,19 +195,7 @@
         </div>
         <h3 class="bb-feat-title">Support Patients</h3>
         <p class="bb-feat-desc">Be the reason someone gets a second chance.</p>
-        <a class="bb-feat-link" href="blood-request.html">Request blood →</a>
-      </div>
-
-      <div class="bb-feat-card bb-reveal" style="--reveal-delay:0.2s">
-        <div class="bb-feat-icon bb-feat-icon--drop">
-          <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" width="36" height="36">
-            <path d="M12 3 C12 3 5 10.5 5 15.5 A7 7 0 0019 15.5 C19 10.5 12 3 12 3Z" fill="#c0152a" opacity=".2" stroke="#c0152a" stroke-width="1.5"/>
-            <path d="M9 16 C9 14.3 10.3 13 12 13" stroke="#c0152a" stroke-width="1.5" stroke-linecap="round"/>
-          </svg>
-        </div>
-        <h3 class="bb-feat-title">Build a Healthier Community</h3>
-        <p class="bb-feat-desc">Together for a healthier tomorrow.</p>
-        <a class="bb-feat-link" href="blood-banks.html">Find blood banks →</a>
+        <a class="bb-feat-link" data-role-hide="donor" href="login.html?role=requester&amp;next=blood-request.html" onclick="handleHomeRequestBloodClick(event)">Request blood →</a>
       </div>
 
       <div class="bb-feat-card bb-reveal" style="--reveal-delay:0.3s">
@@ -272,21 +256,21 @@
 <div class="bb-banner" aria-label="Motivational banner">
   <div class="bb-marquee-track" aria-hidden="true">
     <div class="bb-marquee-inner">
-      <span>❤️ Donate Blood</span>
+      <span>Donate Blood</span>
       <span class="bb-marquee-dot">•</span>
-      <span>🩸 Spread Kindness</span>
+      <span>Give Hope</span>
       <span class="bb-marquee-dot">•</span>
-      <span>💪 Make a Difference</span>
+      <span>Support Your Community</span>
       <span class="bb-marquee-dot">•</span>
-      <span>🏥 Save Lives Today</span>
+      <span>Save Lives</span>
       <span class="bb-marquee-dot">•</span>
-      <span>❤️ Donate Blood</span>
+      <span>Donate Blood</span>
       <span class="bb-marquee-dot">•</span>
-      <span>🩸 Spread Kindness</span>
+      <span>Give Hope</span>
       <span class="bb-marquee-dot">•</span>
-      <span>💪 Make a Difference</span>
+      <span>Support Your Community</span>
       <span class="bb-marquee-dot">•</span>
-      <span>🏥 Save Lives Today</span>
+      <span>Save Lives</span>
       <span class="bb-marquee-dot">•</span>
     </div>
   </div>
@@ -296,20 +280,6 @@
 <footer class="bb-footer" role="contentinfo">
   <div class="container bb-footer-inner">
     <span class="bb-footer-copy">© 2026 BloodBridge | Connecting Lives ❤️</span>
-    <div class="bb-footer-socials">
-      <a href="#" class="bb-social-btn" aria-label="Facebook">
-        <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20"><path d="M18 2h-3a5 5 0 00-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 011-1h3z"/></svg>
-      </a>
-      <a href="#" class="bb-social-btn" aria-label="Instagram">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1112.63 8 4 4 0 0116 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg>
-      </a>
-      <a href="#" class="bb-social-btn" aria-label="YouTube">
-        <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20"><path d="M22.54 6.42a2.78 2.78 0 00-1.95-1.96C18.88 4 12 4 12 4s-6.88 0-8.59.46A2.78 2.78 0 001.46 6.42 29 29 0 001 12a29 29 0 00.46 5.58A2.78 2.78 0 003.41 19.6C5.12 20 12 20 12 20s6.88 0 8.59-.46a2.78 2.78 0 001.95-1.95A29 29 0 0023 12a29 29 0 00-.46-5.58zM9.75 15.02V8.98L15.5 12l-5.75 3.02z"/></svg>
-      </a>
-      <a href="#" class="bb-social-btn" aria-label="LinkedIn">
-        <svg viewBox="0 0 24 24" fill="currentColor" width="20" height="20"><path d="M16 8a6 6 0 016 6v7h-4v-7a2 2 0 00-2-2 2 2 0 00-2 2v7h-4v-7a6 6 0 016-6zM2 9h4v12H2z"/><circle cx="4" cy="4" r="2"/></svg>
-      </a>
-    </div>
   </div>
 </footer>
 

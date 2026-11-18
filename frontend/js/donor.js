@@ -174,12 +174,6 @@ async function handleDonorRegisterSubmit(e) {
     const user = result.data?.user || getCurrentUser();
     user.role = 'donor';
     saveSession(sessionStorage.getItem('bb_token'), user);
-    const donorDashboardLink = document.getElementById('donor-success-dashboard');
-    const requesterDashboardLink = document.getElementById('requester-success-dashboard');
-    const loginLink = document.getElementById('donor-success-login');
-    if (donorDashboardLink) donorDashboardLink.style.display = '';
-    if (requesterDashboardLink) requesterDashboardLink.style.display = '';
-    if (loginLink) loginLink.style.display = 'none';
   }
 
   // Show success modal

@@ -55,10 +55,10 @@
 <!-- NAVBAR (dark) -->
 <nav class="navbar">
   <div class="container navbar-inner">
-    <a class="navbar-brand" href="admin-dashboard.html">
+    <div class="navbar-brand">
       <span class="brand-icon" aria-hidden="true">🩸</span>
       Blood Bridge <span class="admin-badge">Admin</span>
-    </a>
+    </div>
     <div class="navbar-actions">
       <span style="font-size:14px; color:var(--color-text-muted);">Admin Panel</span>
       <button class="btn btn-ghost btn-sm btn-logout" onclick="logout('index.html')">Log Out</button>
@@ -103,10 +103,6 @@
       </a>
 
       <div class="sidebar-divider"></div>
-      <a class="sidebar-link" href="index.html">
-        <span class="link-icon">🌐</span>
-        <span class="link-text">View Site</span>
-      </a>
       <a class="sidebar-link" href="#" onclick="logout('index.html');return false;">
         <span class="link-icon">🚪</span>
         <span class="link-text">Log Out</span>
@@ -215,11 +211,17 @@
         <div class="panel-header">
           <span class="panel-title">All Requesters</span>
         </div>
-        <div class="panel-body">
-          <div class="empty-state">
-            <div class="empty-icon">👥</div>
-            <h3>Requester list</h3>
-            <p>Requester management data will load from the Flask backend API.</p>
+        <div id="requesters-loading" style="text-align:center; padding:40px;">
+          <div class="spinner spinner-dark" style="margin:0 auto;"></div>
+        </div>
+        <div class="panel-body no-pad" id="requesters-container" style="display:none;">
+          <div class="table-wrap">
+            <table aria-label="Requesters list">
+              <thead>
+                <tr><th>#</th><th>Name</th><th>Email</th><th>Phone</th><th>City</th><th>Registered</th></tr>
+              </thead>
+              <tbody id="requesters-tbody"></tbody>
+            </table>
           </div>
         </div>
       </div>
@@ -282,7 +284,7 @@
           <div class="table-wrap">
             <table aria-label="Blood banks">
               <thead>
-                <tr><th>#</th><th>Name</th><th>Login Email</th><th>Blood Group</th><th>Units</th><th>Contact</th><th>Last Updated</th><th>Actions</th></tr>
+                <tr><th>#</th><th>Name</th><th>Login Email</th><th>Contact</th><th>Actions</th></tr>
               </thead>
               <tbody id="banks-tbody"></tbody>
             </table>
@@ -326,17 +328,15 @@
           <span class="field-error" id="bank-contact-error"></span>
         </div>
       </div>
+      <div class="form-group">
+        <label for="bank-email">Login email <span class="required">*</span></label>
+        <input class="form-control" type="email" id="bank-email" placeholder="e.g. lifeline@bloodbridge.in" />
+        <span class="field-error" id="bank-email-error"></span>
+      </div>
       <!-- Login credentials section (only shown when adding, not editing) -->
       <div id="bank-credentials-section">
         <div style="margin:16px 0 12px; padding:10px 14px; background:var(--color-info-light); border-radius:var(--radius-md); font-size:13px; color:var(--color-info);">
           🔑 These credentials will be used by the blood bank staff to log in and update stock.
-        </div>
-        <div class="form-grid">
-          <div class="form-group">
-            <label for="bank-email">Login email <span class="required">*</span></label>
-            <input class="form-control" type="email" id="bank-email" placeholder="e.g. lifeline@bloodbridge.in" />
-            <span class="field-error" id="bank-email-error"></span>
-          </div>
         </div>
         <div class="form-group">
           <label for="bank-password">Login password <span class="required">*</span></label>
@@ -389,28 +389,6 @@
     <div class="modal-footer">
       <button class="btn btn-primary" onclick="copyCredentials()">📋 Copy Credentials</button>
       <button class="btn btn-ghost" onclick="closeCredModal()">Close</button>
-    </div>
-  </div>
-</div>
-
-<!-- UPDATE STOCK MODAL -->
-<div class="modal-overlay" id="stock-modal" role="dialog" aria-modal="true" aria-labelledby="stock-modal-title">
-  <div class="modal">
-    <div class="modal-header">
-      <h2 class="modal-title" id="stock-modal-title">Update Blood Stock</h2>
-      <button class="modal-close" onclick="closeStockModal()" aria-label="Close">×</button>
-    </div>
-    <div class="modal-body" style="padding-bottom:0;">
-      <p style="font-size:14px; color:var(--color-text-muted); margin-bottom:16px;" id="stock-modal-bank-name"></p>
-      <div class="form-group">
-        <label for="stock-units">Updated units available <span class="required">*</span></label>
-        <input class="form-control" type="number" id="stock-units" min="0" placeholder="Enter new stock count" />
-        <span class="field-error" id="stock-units-error"></span>
-      </div>
-    </div>
-    <div class="modal-footer">
-      <button class="btn btn-primary" id="save-stock-btn" onclick="saveStock()">Update Stock</button>
-      <button class="btn btn-ghost" onclick="closeStockModal()">Cancel</button>
     </div>
   </div>
 </div>

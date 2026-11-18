@@ -19,10 +19,10 @@ function statusBadge(status) {
 
 // ── State ──────────────────────────────────────────────────
 let _adminDonors   = [];
+let _adminRequesters = [];
 let _adminRequests = [];
 let _adminBanks    = [];
 let _editingBankId = null;
-let _stockBankId   = null;
 
 // ── Tab navigation ─────────────────────────────────────────
 function switchTab(tabId) {
@@ -38,6 +38,7 @@ function switchTab(tabId) {
   // Lazy load data for the activated tab
   if (tabId === 'overview')   loadOverviewData();
   if (tabId === 'donors')     loadDonorsTab();
+  if (tabId === 'requesters') loadRequestersTab();
   if (tabId === 'requests')   loadRequestsTab();
   if (tabId === 'bloodbanks') loadBanksTab();
 }
@@ -133,6 +134,42 @@ function viewDonor(id) {
   showToast('Donor detail view will be available via backend API.', 'warning');
 }
 
+// ── Requesters tab ─────────────────────────────────────────
+async function loadRequestersTab() {
+  const loading = document.getElementById('requesters-loading');
+  const container = document.getElementById('requesters-container');
+
+  const result = await apiGetAllRequesters();
+  if (loading) loading.style.display = 'none';
+  if (container) container.style.display = 'block';
+
+  if (!result.ok) {
+    showToast(result.data?.message || 'Failed to load requesters.', 'error');
+    return;
+  }
+  _adminRequesters = result.data;
+  renderRequestersTable();
+}
+
+function renderRequestersTable() {
+  const tbody = document.getElementById('requesters-tbody');
+  if (!tbody) return;
+  if (!_adminRequesters.length) {
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding:24px; color:var(--color-text-muted);">No requesters are registered yet.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = _adminRequesters.map((requester, i) => `
+    <tr>
+      <td style="color:var(--color-text-muted); font-size:13px;">${i + 1}</td>
+      <td><strong>${escHtml(requester.name)}</strong></td>
+      <td>${escHtml(requester.email)}</td>
+      <td>${escHtml(requester.phone)}</td>
+      <td>${escHtml(requester.city || '—')}</td>
+      <td style="font-size:13px; color:var(--color-text-muted);">${escHtml(requester.created || '—')}</td>
+    </tr>
+  `).join('');
+}
+
 // ── Requests tab ───────────────────────────────────────────
 async function loadRequestsTab() {
   const loading   = document.getElementById('adm-requests-loading');
@@ -186,26 +223,20 @@ async function loadBanksTab() {
 function renderBanksTable(banks) {
   const tbody = document.getElementById('banks-tbody');
   if (!tbody) return;
-  tbody.innerHTML = banks.map((bank, i) => {
-    const units    = bank.units;
-    const unitsCls = units === 0 ? 'color:var(--color-danger)' : units <= 2 ? 'color:var(--color-warning)' : 'color:var(--color-success)';
-    return `
+  const uniqueBanks = [...new Map(banks.map(bank => [bank.bank_id, bank])).values()];
+  tbody.innerHTML = uniqueBanks.map((bank, i) => `
       <tr>
         <td style="color:var(--color-text-muted); font-size:13px;">${i + 1}</td>
         <td><strong>${escHtml(bank.name)}</strong><br/><span style="font-size:12px; color:var(--color-text-muted);">${escHtml(bank.address)}</span></td>
         <td style="font-size:13px;">${escHtml(bank.email)}</td>
-        <td><span class="blood-badge blood-badge-sm">${escHtml(bank.blood_group)}</span></td>
-        <td><strong style="${unitsCls}">${escHtml(units)}</strong></td>
         <td style="font-size:13px;">${escHtml(bank.contact)}</td>
-        <td style="font-size:13px; color:var(--color-text-muted);">${escHtml(bank.updated)}</td>
         <td>
           <div class="table-actions">
-            <button class="btn btn-ghost btn-sm" onclick="openStockModal(${bank.id})">Update Stock</button>
-            <button class="btn btn-ghost btn-sm" onclick="openEditBankModal(${bank.id})">Edit</button>
+            <button class="btn btn-ghost btn-sm" onclick="openEditBankModal(${bank.bank_id})">Edit</button>
           </div>
         </td>
-      </tr>`;
-  }).join('');
+      </tr>
+  `).join('');
 }
 
 // ── Add / Edit blood bank modal ────────────────────────────
@@ -225,7 +256,7 @@ function openAddBankModal() {
 }
 
 function openEditBankModal(id) {
-  const bank = _adminBanks.find(b => b.id === id);
+  const bank = _adminBanks.find(b => b.bank_id === id);
   if (!bank) return;
   _editingBankId = id;
   document.getElementById('bank-modal-title').textContent = 'Edit Blood Bank';
@@ -233,6 +264,7 @@ function openEditBankModal(id) {
   document.getElementById('bank-address').value     = bank.address;
   document.getElementById('bank-city').value        = bank.city || '';
   document.getElementById('bank-contact').value     = bank.contact;
+  document.getElementById('bank-email').value       = bank.email;
   // Hide credentials section when editing
   document.getElementById('bank-credentials-section').style.display = 'none';
   document.getElementById('save-bank-btn').textContent = 'Save Changes';
@@ -257,19 +289,31 @@ async function saveBloodBank() {
   const address    = document.getElementById('bank-address').value.trim();
   const city       = document.getElementById('bank-city').value.trim();
   const contact    = document.getElementById('bank-contact').value.trim();
+  const email      = document.getElementById('bank-email').value.trim().toLowerCase();
 
   let valid = true;
   if (!name)       { showFieldError('bank-name',        'Name is required.');         valid = false; }
   if (!address)    { showFieldError('bank-address',     'Address is required.');       valid = false; }
   if (!city)       { showFieldError('bank-city',        'City is required.');          valid = false; }
   if (!contact)    { showFieldError('bank-contact',     'Contact required.');          valid = false; }
+  if (!email)      { showFieldError('bank-email',       'Email is required.');         valid = false; }
+  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    showFieldError('bank-email', 'Enter a valid email.');
+    valid = false;
+  }
 
   // ── EDITING: just update the bank record ──
   if (_editingBankId) {
     if (!valid) return;
     const btn     = document.getElementById('save-bank-btn');
     const restore = setButtonLoading(btn, 'Saving…');
-    const result  = await apiUpdateBloodStock(_editingBankId, { name, address, city, contact });
+    const bank = _adminBanks.find(b => b.bank_id === _editingBankId);
+    if (!bank) {
+      restore();
+      showToast('Blood bank not found. Refresh the list and try again.', 'error');
+      return;
+    }
+    const result  = await apiUpdateBloodStock(bank.id, { name, address, city, contact, email });
     restore();
     if (!result.ok) { showToast(result.data?.message || 'Failed to save.', 'error'); return; }
     closeBankModal();
@@ -279,11 +323,8 @@ async function saveBloodBank() {
   }
 
   // ── ADDING: validate credentials too ──
-  const email    = document.getElementById('bank-email').value.trim().toLowerCase();
   const password = document.getElementById('bank-password').value;
 
-  if (!email)                           { showFieldError('bank-email',    'Email is required.');          valid = false; }
-  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showFieldError('bank-email', 'Enter a valid email.'); valid = false; }
   if (!password || password.length < 8) { showFieldError('bank-password', 'Password must be at least 8 characters.'); valid = false; }
   if (!valid) return;
 
@@ -326,44 +367,6 @@ function copyCredentials() {
   }).catch(() => {
     showToast('Could not copy. Please copy manually.', 'warning');
   });
-}
-
-// ── Stock update modal ─────────────────────────────────────
-function openStockModal(id) {
-  const bank = _adminBanks.find(b => b.id === id);
-  if (!bank) return;
-  _stockBankId = id;
-  document.getElementById('stock-modal-bank-name').textContent = `Updating stock for: ${bank.name}`;
-  document.getElementById('stock-units').value = bank.units;
-  document.getElementById('stock-modal').classList.add('open');
-}
-
-function closeStockModal() {
-  document.getElementById('stock-modal').classList.remove('open');
-  _stockBankId = null;
-}
-
-async function saveStock() {
-  const unitsEl = document.getElementById('stock-units');
-  if (!unitsEl.value && unitsEl.value !== '0') {
-    showFieldError('stock-units', 'Units are required.');
-    return;
-  }
-
-  const btn     = document.getElementById('save-stock-btn');
-  const restore = setButtonLoading(btn, 'Updating…');
-
-  const result = await apiUpdateBloodStock(_stockBankId, { units: parseInt(unitsEl.value, 10) });
-  restore();
-
-  if (!result.ok) {
-    showToast(result.data?.message || 'Update failed.', 'error');
-    return;
-  }
-
-  closeStockModal();
-  showToast('Stock updated successfully.', 'success');
-  loadBanksTab();
 }
 
 // ── Helper ─────────────────────────────────────────────────

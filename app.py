@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import date, datetime, timedelta
 from functools import wraps
 
@@ -984,6 +985,33 @@ def admin_donors():
     )
 
 
+@app.get("/api/admin/requesters")
+@roles_required("admin")
+def admin_requesters():
+    requesters = (
+        RequesterDetails.query.join(User)
+        .order_by(RequesterDetails.created_at.desc())
+        .all()
+    )
+    return jsonify(
+        [
+            {
+                "id": requester.requester_id,
+                "name": requester.user.full_name,
+                "email": requester.user.email,
+                "phone": requester.user.phone_number,
+                "city": requester.user.city or "",
+                "created": (
+                    requester.created_at.date().isoformat()
+                    if requester.created_at
+                    else None
+                ),
+            }
+            for requester in requesters
+        ]
+    )
+
+
 @app.get("/api/admin/blood-requests")
 @roles_required("admin")
 def admin_requests():
@@ -1084,6 +1112,34 @@ def update_blood_bank_stock(stock_id):
         return jsonify(message="You are not authorized to update blood bank stock."), 403
 
     data = json_body()
+    if "units" in data and user.role != "blood_bank":
+        return jsonify(message="Only blood banks can update stock details."), 403
+    bank = stock.blood_bank
+    bank_user = None
+    email = None
+    if data.get("email") is not None:
+        if user.role != "admin":
+            return jsonify(message="Only admins can change the login email."), 403
+        email = normalized_email(data["email"])
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            return jsonify(message="Enter a valid login email."), 400
+        bank_user = User.query.filter(
+            db.func.lower(User.email) == normalized_email(bank.email)
+        ).first()
+        if bank_user is None:
+            return jsonify(message="Blood bank login account was not found."), 409
+        if (
+            User.query.filter(
+                db.func.lower(User.email) == email,
+                User.user_id != bank_user.user_id,
+            ).first()
+            or BloodBank.query.filter(
+                db.func.lower(BloodBank.email) == email,
+                BloodBank.blood_bank_id != bank.blood_bank_id,
+            ).first()
+        ):
+            return jsonify(message="An account with this email already exists."), 409
+
     try:
         units = int(data.get("units", stock.available_units))
     except (TypeError, ValueError):
@@ -1092,7 +1148,6 @@ def update_blood_bank_stock(stock_id):
         return jsonify(message="Units must be a non-negative number."), 400
     stock.available_units = units
 
-    bank = stock.blood_bank
     for key, attribute in (
         ("name", "blood_bank_name"),
         ("address", "address"),
@@ -1101,6 +1156,9 @@ def update_blood_bank_stock(stock_id):
     ):
         if data.get(key) is not None:
             setattr(bank, attribute, str(data[key]).strip())
+    if email is not None and bank_user is not None:
+        bank.email = email
+        bank_user.email = email
     try:
         db.session.commit()
     except SQLAlchemyError:

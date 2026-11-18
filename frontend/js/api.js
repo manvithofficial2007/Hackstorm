@@ -222,6 +222,10 @@ async function apiGetAllDonors() {
   return apiGet('/admin/donors');
 }
 
+async function apiGetAllRequesters() {
+  return apiGet('/admin/requesters');
+}
+
 async function apiGetAllRequests() {
   return apiGet('/admin/blood-requests');
 }

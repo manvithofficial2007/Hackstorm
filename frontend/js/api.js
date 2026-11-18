@@ -6,7 +6,7 @@
 // ---------------------------------------------------------------------------
 // Configuration
 // ---------------------------------------------------------------------------
-const API_BASE_URL = 'http://127.0.0.1:5000/api'; // Update when deploying
+const API_BASE_URL = '/api';
 
 // Remove sessions saved by older builds, which persisted across browser restarts.
 localStorage.removeItem('bb_token');

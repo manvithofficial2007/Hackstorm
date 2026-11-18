@@ -1,7 +1,9 @@
 import os
 import re
+import smtplib
 import ssl
 from datetime import date, datetime, timedelta
+from email.message import EmailMessage
 from functools import wraps
 
 import click
@@ -470,6 +472,134 @@ def donor_is_eligible(donor, today=None):
     return (today - donor.last_donation_date).days >= DONATION_INTERVAL_DAYS
 
 
+def email_matching_donors(record, requester_user_id):
+    try:
+        donors = (
+            db.session.query(DonorDetails, User)
+            .join(User, User.user_id == DonorDetails.user_id)
+            .filter(
+                DonorDetails.blood_group == record.blood_group,
+                DonorDetails.availability_status == "available",
+                User.account_status == "active",
+                db.func.lower(User.city) == record.city.strip().lower(),
+                User.user_id != requester_user_id,
+            )
+            .all()
+        )
+        recipients = [
+            (user.user_id, user.email, user.full_name)
+            for donor, user in donors
+            if donor_is_eligible(donor) and user.email
+        ]
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception(
+            "Could not find matching donors for blood request %s",
+            record.request_id,
+        )
+        return {"status": "lookup_failed", "sent": 0, "failed": 0}
+    db.session.rollback()
+
+    if not recipients:
+        return {"status": "no_matching_donors", "sent": 0, "failed": 0}
+
+    smtp_username = os.getenv("SMTP_USERNAME", "").strip()
+    smtp_password = os.getenv("SMTP_PASSWORD", "")
+    if not smtp_username or not smtp_password:
+        app.logger.warning(
+            "SMTP credentials are not configured; skipped email for blood request %s",
+            record.request_id,
+        )
+        return {
+            "status": "not_configured",
+            "sent": 0,
+            "failed": len(recipients),
+        }
+
+    smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com").strip()
+    sender = os.getenv("SMTP_FROM", smtp_username).strip()
+    try:
+        smtp_port = int(os.getenv("SMTP_PORT", "587"))
+        smtp_timeout = float(os.getenv("SMTP_TIMEOUT_SECONDS", "10"))
+    except ValueError:
+        app.logger.error("SMTP_PORT and SMTP_TIMEOUT_SECONDS must be numeric.")
+        return {
+            "status": "configuration_error",
+            "sent": 0,
+            "failed": len(recipients),
+        }
+    if not smtp_host or not sender or not 1 <= smtp_port <= 65535 or smtp_timeout <= 0:
+        app.logger.error("SMTP configuration is invalid.")
+        return {
+            "status": "configuration_error",
+            "sent": 0,
+            "failed": len(recipients),
+        }
+
+    dashboard_url = (
+        os.getenv("PUBLIC_APP_URL", "http://127.0.0.1:5000").rstrip("/")
+        + "/donor-dashboard.html"
+    )
+    messages = []
+    failed = 0
+    for user_id, recipient_email, recipient_name in recipients:
+        message = EmailMessage()
+        try:
+            message["Subject"] = "A blood request matches your donor profile"
+            message["From"] = sender
+            message["To"] = recipient_email
+            message.set_content(
+                f"Hello {recipient_name},\n\n"
+                "A new blood request matches your blood group and city.\n\n"
+                f"Blood group: {record.blood_group}\n"
+                f"Units requested: {record.required_units}\n"
+                f"City: {record.city}\n"
+                f"Urgency: {record.urgency.title()}\n\n"
+                f"Sign in to review the request: {dashboard_url}\n\n"
+                "Patient details are available after you sign in to Blood Bridge."
+            )
+        except ValueError:
+            app.logger.warning(
+                "Skipping invalid email address for donor user %s (request %s)",
+                user_id,
+                record.request_id,
+            )
+            failed += 1
+            continue
+        messages.append((user_id, message))
+
+    sent = 0
+    if messages:
+        try:
+            with smtplib.SMTP(
+                smtp_host, smtp_port, timeout=smtp_timeout
+            ) as smtp:
+                smtp.ehlo()
+                smtp.starttls(context=ssl.create_default_context())
+                smtp.ehlo()
+                smtp.login(smtp_username, smtp_password)
+                for user_id, message in messages:
+                    refused = smtp.send_message(message)
+                    if refused:
+                        app.logger.warning(
+                            "SMTP refused email for donor user %s (request %s)",
+                            user_id,
+                            record.request_id,
+                        )
+                        failed += 1
+                    else:
+                        sent += 1
+        except (OSError, smtplib.SMTPException):
+            app.logger.exception(
+                "Email delivery failed for blood request %s",
+                record.request_id,
+            )
+            failed += len(messages) - sent
+
+    status = "sent" if failed == 0 else "partial_failure" if sent else "failed"
+    return {"status": status, "sent": sent, "failed": failed}
+
+
 INELIGIBLE_MESSAGE = (
     "You are not eligible to donate yet. You must complete 90 days after your last donation."
 )
@@ -760,9 +890,14 @@ def create_blood_request():
         db.session.rollback()
         app.logger.exception("Failed to save blood request to MySQL")
         return jsonify(message="Could not save blood request to MySQL."), 500
+    serialized_request = serialize_request(
+        record, viewer_role="requester", viewer_user_id=user.user_id
+    )
+    email_notifications = email_matching_donors(record, user.user_id)
     return jsonify(
         message="Blood request created successfully.",
-        request=serialize_request(record, viewer_role="requester", viewer_user_id=user.user_id),
+        request=serialized_request,
+        email_notifications=email_notifications,
     ), 201
 
 

@@ -367,8 +367,25 @@ async function handleNotifySubmit(e) {
     return;
   }
 
+  const emailNotifications = result.data?.email_notifications;
+  const successMessage = document.getElementById('request-success-message');
   showStep('step-success');
-  showToast('Donors notified successfully!', 'success');
+  if (emailNotifications?.status === 'sent') {
+    if (successMessage) {
+      successMessage.textContent = 'Matching donors in your area have been emailed. You can track this request from your dashboard.';
+    }
+    showToast(`${emailNotifications.sent} matching donor(s) emailed.`, 'success');
+  } else if (emailNotifications?.status === 'no_matching_donors') {
+    if (successMessage) {
+      successMessage.textContent = 'Your request was submitted, but no active, eligible donors matching your blood group and city were found.';
+    }
+    showToast('No eligible matching donors were found.', 'warning');
+  } else {
+    if (successMessage) {
+      successMessage.textContent = 'Your request was submitted, but email notifications could not be delivered. You can still track the request from your dashboard.';
+    }
+    showToast('Request submitted, but donor emails could not be sent.', 'warning');
+  }
 }
 
 // ── Init on page load ──────────────────────────────────────

@@ -51,7 +51,7 @@ $env:MYSQL_PORT = "3306"
 $env:MYSQL_USER = "root"
 $env:MYSQL_PASSWORD = "YOUR_MYSQL_PASSWORD"
 $env:MYSQL_DATABASE = "blood_bridge"
-
+python app.py
 ```
 
 Keep that PowerShell window open while using the app. The environment settings apply to that window only. Do not put database credentials in frontend files or commit them to source control.
@@ -61,6 +61,24 @@ On startup, Flask checks the MySQL connection and verifies the database schema. 
 ```text
 http://127.0.0.1:5000/
 ```
+
+## Configure blood-request email notifications
+
+When a requester posts a blood request, Blood Bridge emails active, eligible donors whose blood group and city match. Patient details are not included in the email; recipients must sign in to view the request.
+
+For Gmail, enable 2-Step Verification and create an App Password. Use the App Password here, not your regular Google account password. Set these values in the same PowerShell window used to run Flask:
+
+```powershell
+$env:SMTP_HOST = "smtp.gmail.com"
+$env:SMTP_PORT = "587"
+$env:SMTP_USERNAME = "bloodbridge.notification@gmail.com"
+$env:SMTP_FROM = $env:SMTP_USERNAME
+$env:PUBLIC_APP_URL = "http://127.0.0.1:5000"
+$secure = Read-Host "Gmail App Password" -AsSecureString
+$env:SMTP_PASSWORD = (New-Object System.Net.NetworkCredential("", $secure)).Password -replace '\s', ''
+```
+
+`SMTP_FROM` defaults to `SMTP_USERNAME`, and `SMTP_TIMEOUT_SECONDS` defaults to `10`. If SMTP is not configured or delivery fails, the blood request is still saved and the requester sees a warning; the server logs the delivery status. Keep SMTP credentials in environment variables and never commit them.
 
 ## Create the first admin account
 

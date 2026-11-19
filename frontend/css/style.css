@@ -165,6 +165,18 @@ h1, h2, h3, h4, h5, h6 {
   color: #fff;
 }
 
+.btn-danger {
+  background: transparent;
+  color: #b42318;
+  border-color: #b42318;
+}
+.btn-danger:hover:not(:disabled) {
+  background: #b42318;
+  border-color: #b42318;
+  color: #fff;
+  text-decoration: none;
+}
+
 .btn-sm {
   padding: 6px 14px;
   font-size: 13px;

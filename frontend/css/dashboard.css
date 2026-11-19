@@ -352,6 +352,16 @@ tbody tr:hover { background: var(--color-surface); }
 
 .request-card-footer { border-top: 1px solid var(--color-border-light); padding-top: 14px; }
 
+.request-card-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+
+.request-card-actions .btn {
+  justify-content: center;
+}
+
 /* ── Empty state ──────────────────────────────────────────── */
 .empty-state {
   text-align: center;

@@ -323,7 +323,8 @@ async function loadIncomingRequests(silent = false) {
   }
 
   _incomingRequests = result.data.filter(request =>
-    (request.city || '').trim().toLowerCase() === _donorCity
+    (request.city || '').trim().toLowerCase() === _donorCity &&
+    !getDeclinedRequestIds().includes(String(request.id))
   );
   if (statPend) statPend.textContent = _incomingRequests.length;
 
@@ -363,9 +364,47 @@ function renderIncomingCard(req) {
         <div class="request-info-row">Urgency: <strong>${escHtml(req.urgency)}</strong></div>
       </div>
       <div class="request-card-footer">
-        <button class="btn btn-success btn-block" id="accept-btn-${req.id}" onclick="acceptRequest(${req.id})">Accept Request</button>
+        <div class="request-card-actions">
+          <button class="btn btn-success" id="accept-btn-${req.id}" onclick="acceptRequest(${req.id})">Accept Request</button>
+          <button class="btn btn-danger" id="decline-btn-${req.id}" onclick="declineRequest(${req.id})">Decline</button>
+        </div>
       </div>
     </div>`;
+}
+
+function getDeclinedRequestIds() {
+  const user = typeof getCurrentUser === 'function' ? getCurrentUser() : null;
+  const userKey = user?.id || user?.email || 'donor';
+  try {
+    return JSON.parse(sessionStorage.getItem(`bb_declined_requests_${userKey}`) || '[]');
+  } catch {
+    return [];
+  }
+}
+
+function declineRequest(requestId) {
+  const user = typeof getCurrentUser === 'function' ? getCurrentUser() : null;
+  const userKey = user?.id || user?.email || 'donor';
+  const declined = getDeclinedRequestIds();
+  const requestKey = String(requestId);
+  if (!declined.includes(requestKey)) declined.push(requestKey);
+  sessionStorage.setItem(`bb_declined_requests_${userKey}`, JSON.stringify(declined));
+
+  _incomingRequests = _incomingRequests.filter(request => String(request.id) !== requestKey);
+  const grid = document.getElementById('incoming-grid');
+  if (grid) grid.innerHTML = _incomingRequests.map(req => renderIncomingCard(req)).join('');
+
+  const statPend = document.getElementById('stat-pending-resp');
+  if (statPend) statPend.textContent = _incomingRequests.length;
+
+  if (!_incomingRequests.length) {
+    const container = document.getElementById('incoming-container');
+    const empty = document.getElementById('incoming-empty');
+    if (container) container.style.display = 'none';
+    if (empty) empty.style.display = 'block';
+  }
+
+  showToast('Request declined.', 'success');
 }
 
 async function acceptRequest(requestId) {

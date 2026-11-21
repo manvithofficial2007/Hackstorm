@@ -8,16 +8,18 @@
   display: grid;
   grid-template-columns: 240px 1fr;
   min-height: calc(100vh - var(--nav-height));
+  background: #fff;
 }
 
 .sidebar {
-  background: var(--color-bg);
-  border-right: 1px solid var(--color-border);
+  background: #fff !important;
+  border-right: 1px solid #f3c6cc !important;
   padding: 24px 0;
   position: sticky;
   top: var(--nav-height);
   height: calc(100vh - var(--nav-height));
   overflow-y: auto;
+  box-shadow: none;
 }
 
 .sidebar-nav {
@@ -25,6 +27,7 @@
   flex-direction: column;
   gap: 2px;
   padding: 0 12px;
+  background: #fff !important;
 }
 
 .sidebar-link {
@@ -35,18 +38,18 @@
   border-radius: var(--radius-md);
   font-size: 14px;
   font-weight: 500;
-  color: var(--color-text-muted);
+  color: var(--color-primary-dark) !important;
   text-decoration: none;
   transition: background var(--transition), color var(--transition);
 }
 .sidebar-link:hover {
-  background: var(--color-surface);
-  color: var(--color-text);
+  background: var(--color-primary-light) !important;
+  color: var(--color-primary) !important;
   text-decoration: none;
 }
 .sidebar-link.active {
-  background: var(--color-primary-light);
-  color: var(--color-primary);
+  background: var(--color-primary-light) !important;
+  color: var(--color-primary) !important;
   font-weight: 600;
 }
 .sidebar-link .link-icon { display:flex; align-items:center; font-size:17px; flex-shrink:0; }
@@ -62,13 +65,13 @@
   font-weight: 700;
   letter-spacing: .07em;
   text-transform: uppercase;
-  color: var(--color-text-light);
+  color: var(--color-primary-dark) !important;
   padding: 16px 26px 6px;
 }
 
 .sidebar-divider {
   height: 1px;
-  background: var(--color-border-light);
+  background: #f8d7da !important;
   margin: 10px 12px;
 }
 
@@ -76,7 +79,7 @@
 .dash-main {
   padding: 32px;
   min-width: 0;
-  background: var(--color-surface);
+  background: var(--color-bg);
 }
 
 .dash-topbar {
@@ -196,7 +199,7 @@ thead th {
   letter-spacing: .04em;
   text-transform: uppercase;
   color: var(--color-text-muted);
-  background: var(--color-surface);
+  background: var(--color-bg);
   border-bottom: 1px solid var(--color-border);
   white-space: nowrap;
 }
@@ -209,7 +212,7 @@ tbody td {
 
 tbody tr:last-child td { border-bottom: none; }
 
-tbody tr:hover { background: var(--color-surface); }
+tbody tr:hover { background: var(--color-primary-light); }
 
 .table-actions { display: flex; gap: 8px; align-items: center; }
 
@@ -297,8 +300,8 @@ tbody tr:hover { background: var(--color-surface); }
   color: var(--color-success);
 }
 .donor-availability-tag.is-unavailable {
-  background: var(--color-surface-2);
-  color: var(--color-text-muted);
+  background: var(--color-primary-light);
+  color: var(--color-primary-dark);
 }
 
 /* ── Blood group badge ────────────────────────────────────── */
@@ -418,14 +421,14 @@ tbody tr:hover { background: var(--color-surface); }
 
 /* ── Admin sidebar color ──────────────────────────────────── */
 .sidebar.dark {
-  background: #1a1f2e;
-  border-right-color: rgba(255,255,255,.08);
+  background: #fff !important;
+  border-right-color: #f3c6cc !important;
 }
-.sidebar.dark .sidebar-link { color: #9ea5b0; }
-.sidebar.dark .sidebar-link:hover { background: rgba(255,255,255,.07); color: #fff; }
-.sidebar.dark .sidebar-link.active { background: rgba(192,21,42,.2); color: #f88; }
-.sidebar.dark .sidebar-section-label { color: #4b5563; }
-.sidebar.dark .sidebar-divider { background: rgba(255,255,255,.07); }
+.sidebar.dark .sidebar-link { color: var(--color-primary-dark) !important; }
+.sidebar.dark .sidebar-link:hover { background: var(--color-primary-light) !important; color: var(--color-primary) !important; }
+.sidebar.dark .sidebar-link.active { background: var(--color-primary-light) !important; color: var(--color-primary) !important; }
+.sidebar.dark .sidebar-section-label { color: var(--color-primary-dark) !important; }
+.sidebar.dark .sidebar-divider { background: #f8d7da !important; }
 
 /* ── Responsive sidebar ───────────────────────────────────── */
 @media (max-width: 900px) {

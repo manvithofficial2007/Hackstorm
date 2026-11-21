@@ -147,10 +147,4 @@ When an administrator registers a blood bank, only its identity, location, conta
 - The donor interval defaults to 90 days. To override it for a run, set `$env:DONATION_INTERVAL_DAYS = "90"` before starting Flask.
 - If you created the database using an older schema version, run `database\remove_demo_seed_data.sql` once in MySQL Workbench to remove only the four original sample blood banks and their stock.
 
-```TIB
-Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
-$env:MYSQL_HOST = "gateway01.ap-southeast-1.prod.aws.tidbcloud.com"           
-$env:MYSQL_PORT = "4000"                
-$env:MYSQL_USER = "3yyatq8UucrdhaV.root"   
-$env:MYSQL_PASSWORD = "tpDgAFnMyn56Tjk5"
-$env:MYSQL_DATABASE = "blood_bridge"
+For TiDB, configure the connection variables above with your own endpoint and credentials. Do not commit credentials to the repository.

@@ -187,8 +187,8 @@ async function apiAcceptRequest(requestId) {
   return apiPost(`/blood-requests/${requestId}/accept`, {});
 }
 
-async function apiCompleteRequest(requestId) {
-  return apiPatch(`/blood-requests/${requestId}/complete`, {});
+async function apiCompleteRequest(requestId, donorId) {
+  return apiPatch(`/blood-requests/${requestId}/complete`, { donor_id: donorId });
 }
 
 /* Requester */

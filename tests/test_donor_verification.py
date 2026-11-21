@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import unittest
+from datetime import datetime
 from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -202,6 +203,235 @@ class DonorVerificationTests(unittest.TestCase):
                 "/api/donors/me", headers=self.auth_headers(self.donor_token)
             )
         self.assertEqual(response.status_code, 403)
+
+    def test_multi_unit_request_stays_open_until_each_unit_has_a_donor(self):
+        requester_user = SimpleNamespace(
+            user_id=10, full_name="Requester", phone_number="1111111111"
+        )
+        record = SimpleNamespace(
+            request_id=55,
+            requester_id=10,
+            patient_name="Patient",
+            patient_age=30,
+            blood_group="O+",
+            required_units=3,
+            hospital_name="City Hospital",
+            city="Delhi",
+            urgency="high",
+            request_status="pending",
+            accepted_donor_id=None,
+            accepted_donor=None,
+            accepted_at=None,
+            created_at=datetime(2026, 1, 1),
+            requester=SimpleNamespace(user_id=10, user=requester_user),
+            donor_matches=[],
+        )
+        execute_result = MagicMock()
+        execute_result.scalar_one_or_none.return_value = record
+        association_query = MagicMock()
+
+        def create_match(**values):
+            return SimpleNamespace(**values, completed_at=None)
+
+        def add_match(match):
+            record.donor_matches.append(match)
+
+        def load_matches(**_filters):
+            locked_query = SimpleNamespace(
+                all=lambda: list(record.donor_matches),
+                first=lambda: record.donor_matches[0] if record.donor_matches else None,
+            )
+            return SimpleNamespace(with_for_update=lambda: locked_query)
+
+        association_model = MagicMock(side_effect=create_match)
+        association_model.query = association_query
+        association_query.filter_by.side_effect = load_matches
+
+        with (
+            blood_bridge.app.app_context(),
+            patch("app.donor_age_is_valid", return_value=True),
+            patch("app.donor_is_eligible", return_value=True),
+            patch.object(blood_bridge.db.session, "execute", return_value=execute_result),
+            patch.object(blood_bridge.db.session, "add", side_effect=add_match),
+            patch.object(blood_bridge.db.session, "commit"),
+            patch.object(blood_bridge.db.session, "rollback"),
+            patch.object(blood_bridge, "BloodRequestDonor", association_model),
+        ):
+            for donor_id in (2, 3, 4):
+                donor_user = SimpleNamespace(
+                    user_id=donor_id,
+                    role="donor",
+                    account_status="active",
+                    donor=None,
+                )
+                donor = SimpleNamespace(
+                    donor_id=donor_id,
+                    user_id=donor_id,
+                    age=25,
+                    blood_group="O+",
+                    availability_status="available",
+                    verification_status="accepted",
+                    user=SimpleNamespace(
+                        city="Delhi",
+                        user_id=donor_id,
+                        full_name=f"Donor {donor_id}",
+                        phone_number=f"55500000{donor_id:02d}",
+                    ),
+                )
+                donor_user.donor = donor
+                donor_query = MagicMock()
+                donor_query.filter_by.return_value.first.return_value = donor
+
+                with (
+                    patch("app.current_user", return_value=donor_user),
+                    patch.object(blood_bridge.DonorDetails, "query", donor_query),
+                ):
+                    response = self.client.post(
+                        "/api/blood-requests/55/accept",
+                        headers=self.auth_headers(self.donor_token),
+                    )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json["request"]["matched_units"], donor_id - 1)
+                expected_status = "accepted" if donor_id == 4 else "pending"
+                self.assertEqual(response.json["request"]["status"], expected_status)
+                self.assertEqual(
+                    response.json["request"]["attender"]["phone"], "1111111111"
+                )
+
+                requester_view = blood_bridge.serialize_request(
+                    record, viewer_role="requester", viewer_user_id=10
+                )
+                self.assertEqual(requester_view["matched_units"], donor_id - 1)
+                self.assertEqual(len(requester_view["accepted_donors"]), donor_id - 1)
+                self.assertEqual(
+                    requester_view["accepted_donors"][-1]["phone"],
+                    f"55500000{donor_id:02d}",
+                )
+
+    def test_only_requester_can_confirm_each_donor_completion(self):
+        donor = SimpleNamespace(
+            user_id=2,
+            role="donor",
+            account_status="active",
+            donor=SimpleNamespace(verification_status="accepted"),
+            requester=None,
+        )
+        with patch("app.current_user", return_value=donor):
+            response = self.client.patch(
+                "/api/blood-requests/55/complete",
+                json={"donor_id": 2},
+                headers=self.auth_headers(self.donor_token),
+            )
+        self.assertEqual(response.status_code, 403)
+
+        requester_user = SimpleNamespace(
+            user_id=10, full_name="Requester", phone_number="1111111111"
+        )
+        donors = [
+            SimpleNamespace(
+                donor_id=donor_id,
+                user_id=donor_id,
+                age=25,
+                blood_group="O+",
+                last_donation_date=None,
+                eligible_status="eligible",
+                availability_status="available",
+                user=SimpleNamespace(
+                    user_id=donor_id,
+                    full_name=f"Donor {donor_id}",
+                    phone_number=f"55500000{donor_id:02d}",
+                    city="Delhi",
+                ),
+            )
+            for donor_id in (2, 3)
+        ]
+        accepted_at = datetime(2026, 1, 1)
+        matches = [
+            SimpleNamespace(
+                request_id=55,
+                donor_id=donor.donor_id,
+                donor=donor,
+                accepted_at=accepted_at,
+                completed_at=None,
+            )
+            for donor in donors
+        ]
+        record = SimpleNamespace(
+            request_id=55,
+            requester_id=20,
+            patient_name="Patient",
+            patient_age=30,
+            blood_group="O+",
+            required_units=2,
+            hospital_name="City Hospital",
+            city="Delhi",
+            urgency="high",
+            request_status="accepted",
+            accepted_donor_id=2,
+            accepted_donor=donors[0],
+            accepted_at=accepted_at,
+            created_at=datetime(2026, 1, 1),
+            requester=SimpleNamespace(user_id=10, user=requester_user),
+            donor_matches=matches,
+        )
+        execute_result = MagicMock()
+        execute_result.scalar_one_or_none.return_value = record
+        association_query = MagicMock()
+        association_model = MagicMock()
+        association_model.query = association_query
+
+        def load_matches(**filters):
+            if "donor_id" in filters:
+                match = next(
+                    item for item in matches if item.donor_id == filters["donor_id"]
+                )
+                locked_query = SimpleNamespace(first=lambda: match)
+            else:
+                locked_query = SimpleNamespace(all=lambda: list(matches))
+            return SimpleNamespace(with_for_update=lambda: locked_query)
+
+        association_query.filter_by.side_effect = load_matches
+        requester = SimpleNamespace(requester_id=20)
+        requester_query = MagicMock()
+        requester_query.filter_by.return_value.first.return_value = requester
+        with (
+            blood_bridge.app.app_context(),
+            patch("app.current_user", return_value=SimpleNamespace(
+                user_id=10,
+                role="requester",
+                account_status="active",
+                requester=requester,
+            )),
+            patch.object(blood_bridge.db.session, "execute", return_value=execute_result),
+            patch.object(blood_bridge.db.session, "add"),
+            patch.object(blood_bridge.db.session, "commit"),
+            patch.object(blood_bridge.db.session, "rollback"),
+            patch.object(blood_bridge.RequesterDetails, "query", requester_query),
+            patch.object(blood_bridge, "BloodRequestDonor", association_model),
+        ):
+            requester_query.filter_by.return_value.first.return_value = SimpleNamespace(
+                requester_id=999
+            )
+            response = self.client.patch(
+                "/api/blood-requests/55/complete",
+                json={"donor_id": 2},
+                headers=self.auth_headers(self.donor_token),
+            )
+            self.assertEqual(response.status_code, 403)
+
+            requester_query.filter_by.return_value.first.return_value = requester
+            for donor_id, expected_status in ((2, "accepted"), (3, "completed")):
+                response = self.client.patch(
+                    "/api/blood-requests/55/complete",
+                    json={"donor_id": donor_id},
+                    headers=self.auth_headers(self.donor_token),
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json["request"]["status"], expected_status)
+
+        self.assertTrue(all(match.completed_at for match in matches))
+        self.assertEqual(record.request_status, "completed")
 
     def test_non_admin_cannot_read_application_documents(self):
         donor = SimpleNamespace(user_id=2, role="donor", account_status="active")

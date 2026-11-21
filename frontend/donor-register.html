@@ -9,6 +9,73 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/forms.css" />
+  <style>
+    .navbar,
+    .nav-overlay { display: none; }
+
+    .registration-page {
+      min-height: 100vh;
+      padding: 32px 16px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+
+    .registration-page > .container {
+      max-width: 500px;
+      padding: 0;
+    }
+
+    .registration-card {
+      max-width: 500px;
+      padding: 32px;
+    }
+
+    .registration-card .auth-logo {
+      margin-bottom: 20px;
+    }
+
+    .registration-card .form-card-title {
+      font-size: 22px;
+      text-align: center;
+    }
+
+    .registration-card .form-card-subtitle {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+
+    .role-toggle {
+      display: flex;
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: 10px;
+      padding: 4px;
+      gap: 4px;
+      margin-bottom: 24px;
+    }
+
+    .role-toggle-btn {
+      flex: 1;
+      padding: 10px 8px;
+      border-radius: 7px;
+      font-size: 13px;
+      font-weight: 600;
+      text-align: center;
+      color: var(--color-text-muted);
+      white-space: nowrap;
+    }
+
+    .role-toggle-btn.active {
+      background: var(--color-primary);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(192, 21, 42, .25);
+    }
+
+    @media (max-width: 600px) {
+      .registration-card { padding: 28px 20px; }
+    }
+  </style>
 </head>
 <body>
 
@@ -36,14 +103,28 @@
   <div class="navbar-actions"><a class="nav-login btn btn-outline" href="login.html">Log In</a></div>
 </div>
 
-<main class="form-page">
+<main class="form-page registration-page">
   <div class="container">
 
-    <div class="form-card">
-      <h1 class="form-card-title">Donor Registration</h1>
+    <div class="form-card registration-card">
+      <a class="auth-logo" href="index.html">
+        <span class="brand-icon" aria-hidden="true">🩸</span>
+        Blood Bridge
+      </a>
+
+      <h1 class="form-card-title">Create your account</h1>
       <p class="form-card-subtitle" id="donor-form-subtitle">
-        Register as a blood donor and submit the information needed for confidential verification.
+        Join Blood Bridge — free and easy
       </p>
+
+      <div class="role-toggle" role="group" aria-label="Select registration type">
+        <a class="role-toggle-btn" href="register.html">
+          🩺 Requester <span style="font-weight:400; font-size:12px;">(Need Blood)</span>
+        </a>
+        <a class="role-toggle-btn active" href="donor-register.html" aria-current="page">
+          🫀 Donor <span style="font-weight:400; font-size:12px;">(Give Blood)</span>
+        </a>
+      </div>
 
       <div id="donor-reg-alert" class="alert" style="display:none; margin-bottom:20px;" role="alert"></div>
       <div id="correction-remarks" class="alert alert-warning" style="display:none; margin-bottom:20px;" role="status"></div>
@@ -284,6 +365,10 @@
         </button>
         </div>
       </form>
+
+      <div class="auth-footer">
+        Already have an account? <a href="login.html">Sign in</a>
+      </div>
     </div>
 
   </div>

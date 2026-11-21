@@ -219,6 +219,34 @@ class BloodRequest(db.Model):
 
     requester = db.relationship("RequesterDetails", backref="blood_requests")
     accepted_donor = db.relationship("DonorDetails", backref="accepted_requests")
+    donor_matches = db.relationship(
+        "BloodRequestDonor",
+        back_populates="request",
+        cascade="all, delete-orphan",
+        order_by="BloodRequestDonor.accepted_at",
+    )
+
+
+class BloodRequestDonor(db.Model):
+    __tablename__ = "blood_request_donors"
+
+    request_id = db.Column(
+        BigInteger,
+        db.ForeignKey("blood_requests.request_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    donor_id = db.Column(
+        BigInteger,
+        db.ForeignKey("donor_details.donor_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    accepted_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    completed_at = db.Column(db.DateTime)
+
+    request = db.relationship("BloodRequest", back_populates="donor_matches")
+    donor = db.relationship("DonorDetails", backref="request_matches")
+
+    __table_args__ = (db.Index("idx_blood_request_donors_donor", "donor_id"),)
 
 
 class BloodBank(db.Model):
@@ -340,6 +368,16 @@ def database_startup_check():
             "MySQL is connected, but the schema is incomplete. Run "
             "database/blood_bridge_schema.sql in MySQL Workbench. Missing: "
             + ", ".join(sorted(missing_tables))
+        )
+    BloodRequestDonor.__table__.create(db.engine, checkfirst=True)
+    with db.engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT IGNORE INTO blood_request_donors "
+                "(request_id, donor_id, accepted_at) "
+                "SELECT request_id, accepted_donor_id, COALESCE(accepted_at, created_at) "
+                "FROM blood_requests WHERE accepted_donor_id IS NOT NULL"
+            )
         )
     ensure_missing_columns(
         "donor_details",
@@ -651,10 +689,23 @@ def serialize_user(user):
 
 
 def serialize_request(record, viewer_role=None, viewer_user_id=None):
+    matches = [
+        (match.donor, match.accepted_at, match.completed_at)
+        for match in record.donor_matches
+    ]
+    matched_donor_ids = {donor.donor_id for donor, _, _ in matches}
+    if (
+        record.accepted_donor is not None
+        and record.accepted_donor.donor_id not in matched_donor_ids
+    ):
+        matches.append((record.accepted_donor, record.accepted_at, None))
+
     payload = {
         "id": record.request_id,
         "blood_group": record.blood_group,
         "units": record.required_units,
+        "matched_units": len(matches),
+        "remaining_units": max(record.required_units - len(matches), 0),
         "hospital": record.hospital_name,
         "city": record.city,
         "urgency": record.urgency,
@@ -664,12 +715,17 @@ def serialize_request(record, viewer_role=None, viewer_user_id=None):
         if record.accepted_at
         else None,
     }
-    accepted_donor = record.accepted_donor
+    assigned_match = next(
+        (
+            (donor, accepted_at, completed_at)
+            for donor, accepted_at, completed_at in matches
+            if viewer_user_id is not None and donor.user_id == viewer_user_id
+        ),
+        None,
+    )
     assigned_donor_view = (
         viewer_role in {"donor", "both"}
-        and viewer_user_id is not None
-        and accepted_donor is not None
-        and accepted_donor.user_id == viewer_user_id
+        and assigned_match is not None
     )
     requester_view = (
         viewer_role in {"requester", "both"}
@@ -681,28 +737,43 @@ def serialize_request(record, viewer_role=None, viewer_user_id=None):
     if requester_view or admin_view:
         payload.update(patient=record.patient_name, age=record.patient_age)
 
-    if accepted_donor and record.request_status in {"accepted", "completed"}:
-        if requester_view or admin_view:
-            donor_user = accepted_donor.user
-            payload["accepted_donor"] = {
-                "name": donor_user.full_name,
-                "blood_group": accepted_donor.blood_group,
-                "age": accepted_donor.age,
-                "city": donor_user.city or "",
-                "phone": donor_user.phone_number,
+    if requester_view or admin_view:
+        payload["accepted_donors"] = [
+            {
+                "donor_id": donor.donor_id,
+                "name": donor.user.full_name,
+                "blood_group": donor.blood_group,
+                "age": donor.age,
+                "city": donor.user.city or "",
+                "phone": donor.user.phone_number,
+                "status": "completed" if completed_at else "accepted",
+                "accepted_at": accepted_at.isoformat(timespec="seconds") + "Z"
+                if accepted_at
+                else None,
             }
-        if assigned_donor_view:
-            requester_user = record.requester.user
-            payload["attender"] = {
-                "name": requester_user.full_name,
-                "phone": requester_user.phone_number,
-            }
-        if admin_view:
-            requester_user = record.requester.user
-            payload["requester"] = {
-                "name": requester_user.full_name,
-                "phone": requester_user.phone_number,
-            }
+            for donor, accepted_at, completed_at in matches
+        ]
+        if payload["accepted_donors"]:
+            payload["accepted_donor"] = payload["accepted_donors"][0]
+
+    if assigned_donor_view:
+        donor, accepted_at, completed_at = assigned_match
+        requester_user = record.requester.user
+        payload["attender"] = {
+            "name": requester_user.full_name,
+            "phone": requester_user.phone_number,
+        }
+        payload["donor_status"] = "completed" if completed_at else "accepted"
+        payload["donor_accepted_at"] = (
+            accepted_at.isoformat(timespec="seconds") + "Z" if accepted_at else None
+        )
+
+    if admin_view and matches:
+        requester_user = record.requester.user
+        payload["requester"] = {
+            "name": requester_user.full_name,
+            "phone": requester_user.phone_number,
+        }
 
     return payload
 
@@ -858,7 +929,6 @@ def email_matching_donors(record, requester_user_id):
                 f"Hello {recipient_name},\n\n"
                 "A new blood request matches your blood group and city.\n\n"
                 f"Blood group: {record.blood_group}\n"
-                f"Units requested: {record.required_units}\n"
                 f"City: {record.city}\n"
                 f"Urgency: {record.urgency.title()}\n\n"
                 f"Sign in to review the request: {dashboard_url}\n\n"
@@ -1428,6 +1498,7 @@ def donor_incoming_requests():
             blood_group=donor.blood_group,
         )
         .filter(db.func.lower(db.func.trim(BloodRequest.city)) == donor_city)
+        .filter(~BloodRequest.donor_matches.any(BloodRequestDonor.donor_id == donor.donor_id))
         .order_by(BloodRequest.created_at.desc())
         .all()
     )
@@ -1550,6 +1621,12 @@ def my_requests():
                     accepted_donor_id=donor.donor_id
                 ).all()
             )
+            records_by_id.update(
+                (record.request_id, record)
+                for record in BloodRequest.query.join(BloodRequestDonor)
+                .filter(BloodRequestDonor.donor_id == donor.donor_id)
+                .all()
+            )
     if user.role == "admin":
         records_by_id.update(
             (record.request_id, record) for record in BloodRequest.query.all()
@@ -1588,15 +1665,38 @@ def accept_request(request_id):
     if record is None:
         return jsonify(message="Blood request not found."), 404
     if record.request_status != "pending":
-        return jsonify(message="This request has already been accepted or is unavailable."), 409
+        return jsonify(message="This request has already been filled or is unavailable."), 409
     if record.blood_group != donor.blood_group:
         return jsonify(message="This request does not match your blood group."), 403
     if (record.city or "").strip().lower() != (donor.user.city or "").strip().lower():
         return jsonify(message="This request is only available to donors in the same city."), 403
 
-    record.request_status = "accepted"
-    record.accepted_donor_id = donor.donor_id
-    record.accepted_at = datetime.utcnow()
+    existing_matches = (
+        BloodRequestDonor.query.filter_by(request_id=record.request_id)
+        .with_for_update()
+        .all()
+    )
+    if any(match.donor_id == donor.donor_id for match in existing_matches):
+        return jsonify(message="You have already accepted this request."), 409
+
+    matched_units = len(existing_matches)
+    if matched_units >= record.required_units:
+        return jsonify(message="This request has already been filled."), 409
+
+    accepted_at = datetime.utcnow()
+    match = BloodRequestDonor(
+        request_id=record.request_id,
+        donor_id=donor.donor_id,
+        accepted_at=accepted_at,
+        donor=donor,
+    )
+    db.session.add(match)
+    if record.accepted_donor_id is None:
+        record.accepted_donor_id = donor.donor_id
+        record.accepted_at = accepted_at
+    record.request_status = (
+        "accepted" if matched_units + 1 >= record.required_units else "pending"
+    )
     try:
         db.session.commit()
     except SQLAlchemyError:
@@ -1631,8 +1731,15 @@ def cancel_request(request_id):
         requester is None or requester.requester_id != record.requester_id
     ):
         return jsonify(message="You cannot cancel this request."), 403
-    if record.request_status != "pending":
-        return jsonify(message="Only pending requests can be cancelled."), 409
+    existing_matches = (
+        BloodRequestDonor.query.filter_by(request_id=record.request_id)
+        .with_for_update()
+        .first()
+    )
+    if record.request_status != "pending" or existing_matches:
+        return jsonify(
+            message="A request with an accepted donor cannot be cancelled."
+        ), 409
     record.request_status = "cancelled"
     try:
         db.session.commit()
@@ -1654,12 +1761,15 @@ def complete_request(request_id):
         return jsonify(message="User not found."), 401
     if user.account_status != "active":
         return jsonify(message="Your account is inactive."), 403
-    if user.role != "admin" and not user_has_role(user, "donor"):
-        return jsonify(message="You are not authorized to complete this request."), 403
-    if user.role != "admin" and (
-        user.donor is None or user.donor.verification_status != "accepted"
-    ):
-        return jsonify(message="Your donor application has not been accepted."), 403
+    if user.role != "admin" and not user_has_role(user, "requester"):
+        return jsonify(message="Only the requester can confirm a donation."), 403
+    try:
+        donor_id = int(json_body().get("donor_id") or 0)
+    except (TypeError, ValueError):
+        return jsonify(message="Select a valid donor."), 400
+    if donor_id < 1:
+        return jsonify(message="Select a donor to confirm."), 400
+
     record = db.session.execute(
         db.select(BloodRequest)
         .where(BloodRequest.request_id == request_id)
@@ -1667,14 +1777,37 @@ def complete_request(request_id):
     ).scalar_one_or_none()
     if record is None:
         return jsonify(message="Blood request not found."), 404
-    donor = db.session.get(DonorDetails, record.accepted_donor_id) if record.accepted_donor_id else None
-    if donor is None or record.request_status != "accepted":
-        return jsonify(message="Only an accepted request can be marked completed."), 409
-    if user.role != "admin" and donor.user_id != user.user_id:
-        return jsonify(message="You cannot complete this request."), 403
+    if record.request_status not in {"pending", "accepted"}:
+        return jsonify(message="This request is not active."), 409
 
+    if user.role != "admin":
+        requester = RequesterDetails.query.filter_by(user_id=user.user_id).first()
+        if requester is None or requester.requester_id != record.requester_id:
+            return jsonify(message="You cannot confirm donations for this request."), 403
+
+    match = (
+        BloodRequestDonor.query.filter_by(
+            request_id=record.request_id, donor_id=donor_id
+        )
+        .with_for_update()
+        .first()
+    )
+    if match is None and record.accepted_donor_id == donor_id:
+        donor = db.session.get(DonorDetails, donor_id)
+        if donor is not None:
+            match = BloodRequestDonor(
+                request_id=record.request_id,
+                donor_id=donor_id,
+                accepted_at=record.accepted_at or datetime.utcnow(),
+                donor=donor,
+            )
+            db.session.add(match)
+    if match is None or match.completed_at is not None:
+        return jsonify(message="This donor has no pending completion for the request."), 409
+
+    donor = match.donor
     completed_date = date.today()
-    record.request_status = "completed"
+    match.completed_at = datetime.utcnow()
     donor.last_donation_date = completed_date
     donor.eligible_status = "ineligible"
     donor.availability_status = "unavailable"
@@ -1686,6 +1819,17 @@ def complete_request(request_id):
             hospital_name=record.hospital_name,
         )
     )
+    request_matches = (
+        BloodRequestDonor.query.filter_by(request_id=record.request_id)
+        .with_for_update()
+        .all()
+    )
+    total_matches = len(request_matches)
+    outstanding_matches = sum(
+        match.completed_at is None for match in request_matches
+    )
+    if total_matches >= record.required_units and outstanding_matches == 0:
+        record.request_status = "completed"
     try:
         db.session.commit()
     except SQLAlchemyError:
@@ -1693,8 +1837,12 @@ def complete_request(request_id):
         app.logger.exception("Failed to complete blood request")
         return jsonify(message="Could not complete this blood request."), 500
     return jsonify(
-        message="Donation completed.",
-        request=serialize_request(record, viewer_role=user.role, viewer_user_id=user.user_id),
+        message="Donation completion confirmed.",
+        request=serialize_request(
+            record,
+            viewer_role="admin" if user.role == "admin" else "requester",
+            viewer_user_id=user.user_id,
+        ),
     )
 
 

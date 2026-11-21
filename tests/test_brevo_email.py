@@ -2,11 +2,13 @@ import json
 import os
 import unittest
 from email.message import EmailMessage
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("MYSQL_PASSWORD", "test")
 os.environ.setdefault("MYSQL_DATABASE", "blood_bridge")
 
+import app as blood_bridge
 from app import _send_brevo_email
 
 
@@ -42,6 +44,44 @@ class BrevoEmailTests(unittest.TestCase):
         )
         self.assertEqual(payload["subject"], "Blood request")
         self.assertIn("A request matches your profile.", payload["textContent"])
+
+    def test_blood_request_email_does_not_disclose_requested_units(self):
+        donor = SimpleNamespace()
+        user = SimpleNamespace(
+            user_id=2,
+            email="donor@example.com",
+            full_name="A Donor",
+        )
+        query = MagicMock()
+        query.join.return_value.filter.return_value.all.return_value = [(donor, user)]
+        record = SimpleNamespace(
+            request_id=55,
+            blood_group="O+",
+            required_units=3,
+            city="Delhi",
+            urgency="high",
+        )
+
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "BREVO_API_KEY": "test-api-key",
+                    "BREVO_SENDER_EMAIL": "notify@example.com",
+                },
+            ),
+            patch.object(blood_bridge.db.session, "query", return_value=query),
+            patch.object(blood_bridge.db.session, "rollback"),
+            patch.object(blood_bridge, "donor_is_eligible", return_value=True),
+            patch.object(
+                blood_bridge, "_send_brevo_email", return_value=201
+            ) as send_email,
+        ):
+            result = blood_bridge.email_matching_donors(record, requester_user_id=1)
+
+        self.assertEqual(result["status"], "sent")
+        message = send_email.call_args.args[3]
+        self.assertNotIn("unit", message.get_content().lower())
 
 
 if __name__ == "__main__":

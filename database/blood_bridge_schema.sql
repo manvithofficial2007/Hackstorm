@@ -89,6 +89,17 @@ CREATE TABLE IF NOT EXISTS blood_requests (
     CONSTRAINT chk_req_age CHECK (patient_age > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS blood_request_donors (
+    request_id BIGINT NOT NULL,
+    donor_id BIGINT NOT NULL,
+    accepted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    completed_at DATETIME NULL,
+    PRIMARY KEY (request_id, donor_id),
+    KEY idx_blood_request_donors_donor (donor_id),
+    CONSTRAINT fk_request_donor_match_request FOREIGN KEY (request_id) REFERENCES blood_requests(request_id) ON DELETE CASCADE,
+    CONSTRAINT fk_request_donor_match_donor FOREIGN KEY (donor_id) REFERENCES donor_details(donor_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS blood_banks (
     blood_bank_id BIGINT NOT NULL AUTO_INCREMENT,
     blood_bank_name VARCHAR(150) NOT NULL,

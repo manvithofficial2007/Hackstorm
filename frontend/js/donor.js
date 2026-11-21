@@ -566,11 +566,12 @@ function renderIncomingCard(req) {
         <div class="request-info-row">🏥 <strong>${escHtml(req.hospital)}</strong></div>
         <div class="request-info-row">📍 ${escHtml(req.city || '—')}</div>
         <div class="request-info-row">🩸 Units needed: <strong>${escHtml(req.units)}</strong></div>
+        <div class="request-info-row">✅ Matched: <strong>${escHtml(req.matched_units || 0)} / ${escHtml(req.units)}</strong> · ${escHtml(req.remaining_units ?? req.units)} remaining</div>
         <div class="request-info-row">Urgency: <strong>${escHtml(req.urgency)}</strong></div>
       </div>
       <div class="request-card-footer">
         <div class="request-card-actions">
-          <button class="btn btn-success" id="accept-btn-${req.id}" onclick="acceptRequest(${req.id})">Accept Request</button>
+          <button class="btn btn-success" id="accept-btn-${req.id}" onclick="acceptRequest(${req.id})">Accept 1 Unit</button>
           <button class="btn btn-danger" id="decline-btn-${req.id}" onclick="declineRequest(${req.id})">Decline</button>
         </div>
       </div>
@@ -623,7 +624,7 @@ async function acceptRequest(requestId) {
   if (!result.ok) {
     if (result.status === 409) {
       await Promise.all([loadIncomingRequests(true), loadDonationHistory(true)]);
-      showToast('This request has already been accepted by another donor.', 'warning');
+      showToast(result.data?.message || 'This request is no longer available.', 'warning');
     } else {
       showToast(result.data?.message || 'Failed to accept request.', 'error');
     }
@@ -631,7 +632,7 @@ async function acceptRequest(requestId) {
   }
 
   await Promise.all([loadIncomingRequests(true), loadDonationHistory(true)]);
-  showToast('Request accepted! Please coordinate with the attender.', 'success');
+  showToast('Request accepted. The requester will confirm when the donation is complete.', 'success');
 }
 
 async function loadDonationHistory(silent = false) {
@@ -648,7 +649,9 @@ async function loadDonationHistory(silent = false) {
     return;
   }
 
-  const accepted = result.data.filter(r => ['accepted', 'completed'].includes(r.status));
+  const accepted = result.data.filter(r =>
+    ['accepted', 'completed'].includes(r.donor_status || r.status)
+  );
   const statAccepted = document.getElementById('stat-accepted-req');
   if (statAccepted) statAccepted.textContent = accepted.length;
 
@@ -669,12 +672,12 @@ async function loadDonationHistory(silent = false) {
           ${req.attender?.phone ? `<br/><a href="tel:${escHtml(req.attender.phone)}">${escHtml(req.attender.phone)}</a>` : ''}
         </td>
         <td><span class="blood-badge blood-badge-sm">${escHtml(req.blood_group)}</span></td>
-        <td>${escHtml(req.units)}</td>
+        <td>1 unit</td>
         <td style="font-size:13px;">${escHtml(req.hospital)}<br/><span style="color:var(--color-text-muted);">${escHtml(req.city)}</span></td>
-        <td style="font-size:13px; color:var(--color-text-muted);">${escHtml(formatDateTime(req.accepted_at))}</td>
-        <td>${requestStatusBadge(req.status)}</td>
-        <td>${req.status === 'accepted'
-          ? `<button class="btn btn-primary btn-sm" onclick="completeAcceptedRequest(${req.id})">Mark Completed</button>`
+        <td style="font-size:13px; color:var(--color-text-muted);">${escHtml(formatDateTime(req.donor_accepted_at || req.accepted_at))}</td>
+        <td>${requestStatusBadge(req.donor_status || req.status)}</td>
+        <td>${(req.donor_status || req.status) === 'accepted'
+          ? 'Awaiting requester confirmation'
           : '—'}</td>
       </tr>
     `).join('');
@@ -683,7 +686,7 @@ async function loadDonationHistory(silent = false) {
 
 function requestStatusBadge(status) {
   const labels = {
-    accepted: '<span class="badge badge-accepted">Accepted</span>',
+    accepted: '<span class="badge badge-pending">Awaiting requester</span>',
     completed: '<span class="badge badge-info">Completed</span>',
   };
   return labels[status] || `<span class="badge">${escHtml(status)}</span>`;
@@ -693,17 +696,6 @@ function formatDateTime(value) {
   if (!value) return '—';
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
-}
-
-async function completeAcceptedRequest(requestId) {
-  const result = await apiCompleteRequest(requestId);
-  if (!result.ok) {
-    showToast(result.data?.message || 'Failed to update donation status.', 'error');
-    return;
-  }
-
-  await Promise.all([loadDonationHistory(true), loadDonorProfile()]);
-  showToast('Donation marked as completed.', 'success');
 }
 
 // ── Helpers ────────────────────────────────────────────────

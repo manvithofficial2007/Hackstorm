@@ -97,14 +97,16 @@ function renderRequestsTable(requests) {
       <td style="color:var(--color-text-muted); font-size:13px;">${i + 1}</td>
       <td><strong>${escHtml(req.patient)}</strong><br/><span style="font-size:12px; color:var(--color-text-muted);">Age: ${escHtml(req.age)}</span></td>
       <td><span class="blood-badge blood-badge-sm">${escHtml(req.blood_group)}</span></td>
-      <td>${escHtml(req.units)}</td>
+      <td>${escHtml(req.units)} unit${Number(req.units) === 1 ? '' : 's'}<br/>
+        <span style="font-size:12px; color:var(--color-text-muted);">${escHtml(req.matched_units || 0)} / ${escHtml(req.units)} donors matched</span>
+      </td>
       <td style="font-size:13px;">${escHtml(req.hospital)}</td>
       <td style="font-size:13px; color:var(--color-text-muted);">${escHtml(req.date)}</td>
       <td>${statusBadge(req.status)}</td>
       <td>
         <div class="table-actions">
           <button class="btn btn-ghost btn-sm" onclick="viewRequestDetails(${req.id})">Details</button>
-          ${req.status === 'pending' ? `<button class="btn btn-sm" style="background:var(--color-danger-light);color:var(--color-danger);border-color:var(--color-danger-light);" onclick="openCancelModal(${req.id})">Cancel</button>` : ''}
+          ${req.status === 'pending' && Number(req.matched_units || 0) === 0 ? `<button class="btn btn-sm" style="background:var(--color-danger-light);color:var(--color-danger);border-color:var(--color-danger-light);" onclick="openCancelModal(${req.id})">Cancel</button>` : ''}
         </div>
       </td>
     </tr>
@@ -129,24 +131,32 @@ function viewRequestDetails(id) {
 
   const body = document.getElementById('details-modal-body');
   if (body) {
-    const donor = req.accepted_donor;
-    const donorDetails = donor && ['accepted', 'completed'].includes(req.status)
+    const donors = req.accepted_donors || (req.accepted_donor ? [req.accepted_donor] : []);
+    const donorDetails = donors.length
       ? `
         <div style="grid-column:1/-1; margin-top:8px; padding-top:12px; border-top:1px solid var(--color-border);">
-          <strong>Accepted donor</strong>
-          <div style="margin-top:8px;">Name: ${escHtml(donor.name)}</div>
-          <div>Blood group: ${escHtml(donor.blood_group)}</div>
-          <div>Age: ${escHtml(donor.age)}</div>
-          <div>City: ${escHtml(donor.city || '—')}</div>
-          <div>Contact: <a href="tel:${escHtml(donor.phone)}">${escHtml(donor.phone)}</a></div>
-          <div>Accepted at: ${escHtml(formatRequestDateTime(req.accepted_at))}</div>
+          <strong>Matched donors</strong>
+          ${donors.map((donor, index) => `
+            <div style="margin-top:10px;">
+              <strong>Donor ${index + 1}</strong>
+              <div>Name: ${escHtml(donor.name)}</div>
+              <div>Blood group: ${escHtml(donor.blood_group)}</div>
+              <div>Age: ${escHtml(donor.age)}</div>
+              <div>City: ${escHtml(donor.city || '—')}</div>
+              <div>Contact: <a href="tel:${escHtml(donor.phone)}">${escHtml(donor.phone)}</a></div>
+              <div>Status: ${statusBadge(donor.status)}</div>
+              <div>Accepted at: ${escHtml(formatRequestDateTime(donor.accepted_at))}</div>
+              ${donor.status === 'accepted'
+                ? `<button class="btn btn-success btn-sm" id="confirm-donation-${req.id}-${donor.donor_id}" onclick="confirmDonationCompleted(${req.id}, ${donor.donor_id})" style="margin-top:8px;">Confirm donation completed</button>`
+                : ''}
+            </div>
+          `).join('')}
         </div>`
       : '';
     body.innerHTML = `
       <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px 24px; font-size:14px;">
         <div><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted);">Patient</span><div style="margin-top:4px;font-weight:600;">${escHtml(req.patient)}, Age ${escHtml(req.age)}</div></div>
         <div><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted);">Blood Group</span><div style="margin-top:4px;"><span class="blood-badge blood-badge-sm">${escHtml(req.blood_group)}</span></div></div>
-        <div><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted);">Units Required</span><div style="margin-top:4px;font-weight:600;">${escHtml(req.units)}</div></div>
         <div><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted);">Status</span><div style="margin-top:4px;">${statusBadge(req.status)}</div></div>
         <div><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted);">Hospital</span><div style="margin-top:4px;font-weight:600;">${escHtml(req.hospital)}</div></div>
         <div><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted);">City</span><div style="margin-top:4px;">${escHtml(req.city || '—')}</div></div>
@@ -156,6 +166,23 @@ function viewRequestDetails(id) {
       </div>`;
   }
   document.getElementById('details-modal')?.classList.add('open');
+}
+
+async function confirmDonationCompleted(requestId, donorId) {
+  if (!window.confirm('Confirm that this donor completed their donation?')) return;
+
+  const btn = document.getElementById(`confirm-donation-${requestId}-${donorId}`);
+  const restore = btn ? setButtonLoading(btn, 'Confirming…') : () => {};
+  const result = await apiCompleteRequest(requestId, donorId);
+  restore();
+
+  if (!result.ok) {
+    showToast(result.data?.message || 'Failed to confirm the donation.', 'error');
+    return;
+  }
+
+  await loadRequests(true);
+  showToast('Donation completion confirmed.', 'success');
 }
 
 function closeDetailsModal() {

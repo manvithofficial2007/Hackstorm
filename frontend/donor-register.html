@@ -48,66 +48,89 @@
       <div id="donor-reg-alert" class="alert" style="display:none; margin-bottom:20px;" role="alert"></div>
       <div id="correction-remarks" class="alert alert-warning" style="display:none; margin-bottom:20px;" role="status"></div>
 
-      <!-- Age-block banner (shown if under 18) -->
+      <!-- Age-block banner (shown outside the eligible age range) -->
       <div id="age-block-banner" class="alert alert-danger" style="display:none;" role="alert">
-        ⛔ You must be at least 18 years old to register as a blood donor.
+        Donors must be older than 18 and younger than 65.
       </div>
 
       <form id="donor-register-form" novalidate>
-
-        <!-- Personal Information -->
-        <div class="form-section-title">Personal Information</div>
-
+        <div id="dr-section-1">
+        <div class="form-section-title">Section 1 – Personal Details &amp; Account</div>
         <div class="form-grid">
           <div class="form-group span-2">
             <label for="dr-name">Full name <span class="required">*</span></label>
             <input class="form-control" type="text" id="dr-name" placeholder="As per ID proof" required />
             <span class="field-error" id="dr-name-error"></span>
           </div>
-
-          <div class="form-group">
-            <label for="dr-email">Email <span class="required">*</span></label>
-            <input class="form-control" type="email" id="dr-email" placeholder="you@example.com" required />
-            <span class="field-error" id="dr-email-error"></span>
-          </div>
-
-          <div class="form-group">
-            <label for="dr-phone">Phone number <span class="required">*</span></label>
-            <input class="form-control" type="tel" id="dr-phone" placeholder="10-digit mobile number" required />
-            <span class="field-error" id="dr-phone-error"></span>
-          </div>
-
           <div class="form-group">
             <label for="dr-dob">Date of birth <span class="required">*</span></label>
             <input class="form-control" type="date" id="dr-dob" required />
             <span class="field-error" id="dr-dob-error"></span>
           </div>
-
           <div class="form-group">
             <label for="dr-age">Age</label>
             <input class="form-control" type="number" id="dr-age" placeholder="Calculated automatically" disabled />
-            <span class="field-hint">Auto-filled from date of birth.</span>
+            <span class="field-hint">Registration is for donors aged over 18 and under 65.</span>
           </div>
-        </div>
-
-        <div class="form-divider"></div>
-
-        <!-- Donation Details -->
-        <div class="form-section-title">Donation Details</div>
-
-        <div class="form-grid">
+          <div class="form-group">
+            <label for="dr-gender">Gender <span class="required">*</span></label>
+            <select class="form-control" id="dr-gender" required>
+              <option value="">— Select —</option>
+              <option value="female">Female</option>
+              <option value="male">Male</option>
+              <option value="non-binary">Non-binary</option>
+              <option value="prefer_not_to_say">Prefer not to say</option>
+            </select>
+            <span class="field-error" id="dr-gender-error"></span>
+          </div>
+          <div class="form-group">
+            <label for="dr-email">Email <span class="required">*</span></label>
+            <input class="form-control" type="email" id="dr-email" placeholder="you@example.com" required />
+            <span class="field-error" id="dr-email-error"></span>
+          </div>
+          <div class="form-group">
+            <label for="dr-phone">Mobile number <span class="required">*</span></label>
+            <input class="form-control" type="tel" id="dr-phone" placeholder="10-digit mobile number" required />
+            <span class="field-error" id="dr-phone-error"></span>
+          </div>
+          <div class="form-group span-2">
+            <label for="dr-address">Address <span class="required">*</span></label>
+            <input class="form-control" type="text" id="dr-address" maxlength="255" required />
+            <span class="field-error" id="dr-address-error"></span>
+          </div>
+          <div class="form-group">
+            <label for="dr-city">City <span class="required">*</span></label>
+            <select class="form-control" id="dr-city" required>
+              <option value="">— Select city —</option>
+              <option>Agra</option><option>Ahmedabad</option><option>Amritsar</option>
+              <option>Aurangabad</option><option>Bangalore</option><option>Bhopal</option>
+              <option>Bhubaneswar</option><option>Chandigarh</option><option>Chennai</option>
+              <option>Coimbatore</option><option>Dehradun</option><option>Delhi</option>
+              <option>Faridabad</option><option>Ghaziabad</option><option>Guwahati</option>
+              <option>Gwalior</option><option>Hubli</option><option>Hyderabad</option>
+              <option>Indore</option><option>Jaipur</option><option>Jammu</option>
+              <option>Jodhpur</option><option>Kanpur</option><option>Kochi</option>
+              <option>Kolkata</option><option>Kozhikode</option><option>Lucknow</option>
+              <option>Ludhiana</option><option>Madurai</option><option>Mangalore</option>
+              <option>Meerut</option><option>Mumbai</option><option>Mysuru</option>
+              <option>Nagpur</option><option>Nashik</option><option>Patna</option>
+              <option>Prayagraj</option><option>Pune</option><option>Raipur</option>
+              <option>Rajkot</option><option>Ranchi</option><option>Shimla</option>
+              <option>Srinagar</option><option>Surat</option><option>Thiruvananthapuram</option>
+              <option>Udupi</option><option>Vadodara</option><option>Varanasi</option>
+              <option>Vijayawada</option><option>Visakhapatnam</option>
+            </select>
+            <span class="field-error" id="dr-city-error"></span>
+          </div>
           <div class="form-group">
             <label for="dr-blood-group">Blood group <span class="required">*</span></label>
             <select class="form-control" id="dr-blood-group" required>
               <option value="">— Select —</option>
-              <option>A+</option><option>A-</option>
-              <option>B+</option><option>B-</option>
-              <option>O+</option><option>O-</option>
-              <option>AB+</option><option>AB-</option>
+              <option>A+</option><option>A-</option><option>B+</option><option>B-</option>
+              <option>O+</option><option>O-</option><option>AB+</option><option>AB-</option>
             </select>
             <span class="field-error" id="dr-blood-group-error"></span>
           </div>
-
           <div class="form-group">
             <label for="dr-availability">Current availability <span class="required">*</span></label>
             <select class="form-control" id="dr-availability" required>
@@ -117,72 +140,127 @@
             </select>
             <span class="field-error" id="dr-availability-error"></span>
           </div>
-
-          <div class="form-group span-2">
-            <label class="form-check">
-              <input type="checkbox" id="dr-first-time" />
-              <span class="form-check-label">I am a first-time donor (no previous donation history)</span>
-            </label>
-          </div>
-
-          <div class="form-group span-2" id="last-donation-group">
-            <label for="dr-last-donation">Last donation date <span class="required" id="last-donation-req">*</span></label>
-            <input class="form-control" type="date" id="dr-last-donation" />
-            <span class="field-error" id="dr-last-donation-error"></span>
-
-            <!-- Eligibility warning (not a medical claim, just a reminder) -->
-            <div class="eligibility-banner" id="eligibility-warning">
-              <span>⚠️</span>
-              <span>
-                <strong>Reminder:</strong> The recommended interval between whole-blood donations is at least 90 days (3 months).
-                Based on the date you entered, you may not yet be eligible. Please confirm your eligibility with the blood bank or medical staff before donating.
-                This is a reminder only — Blood Bridge does not make medical eligibility determinations.
-              </span>
-            </div>
-          </div>
         </div>
 
-        <div class="form-divider"></div>
-
-        <div class="form-section-title">Health Questionnaire</div>
-        <p class="field-hint">These answers are shared only with authorized administrators and are not a medical assessment.</p>
         <div class="form-grid">
           <div class="form-group">
-            <label for="dr-medical-conditions">Do you have any ongoing medical conditions? <span class="required">*</span></label>
+            <label for="dr-password">Password <span class="required">*</span></label>
+            <div class="input-group">
+              <input class="form-control" type="password" id="dr-password" placeholder="Minimum 8 characters" autocomplete="new-password" required />
+              <span class="input-group-icon" id="toggle-dr-password" role="button" aria-label="Show/hide password" tabindex="0">👁</span>
+            </div>
+            <span class="field-error" id="dr-password-error"></span>
+            <span class="field-hint">At least 8 characters.</span>
+          </div>
+          <div class="form-group">
+            <label for="dr-confirm-password">Confirm password <span class="required">*</span></label>
+            <div class="input-group">
+              <input class="form-control" type="password" id="dr-confirm-password" placeholder="Repeat your password" autocomplete="new-password" required />
+              <span class="input-group-icon" id="toggle-dr-confirm-password" role="button" aria-label="Show/hide password" tabindex="0">👁</span>
+            </div>
+            <span class="field-error" id="dr-confirm-password-error"></span>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary btn-block btn-lg" id="dr-next-btn">
+          Next: Health Information &amp; Documents
+        </button>
+        </div>
+
+        <div id="dr-section-2" style="display:none;">
+        <div class="form-divider"></div>
+        <div class="form-section-title">Section 2 – Health Information &amp; Documents</div>
+        <p class="field-hint">Answer all health questions. This is a preliminary questionnaire, not a medical eligibility decision.</p>
+
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="dr-medical-conditions">Do you have any chronic medical conditions? <span class="required">*</span></label>
             <select class="form-control" id="dr-medical-conditions" required>
               <option value="">— Select —</option><option value="yes">Yes</option><option value="no">No</option>
             </select>
+            <span class="field-error" id="dr-medical-conditions-error"></span>
           </div>
           <div class="form-group">
-            <label for="dr-medications">Are you taking prescription medication? <span class="required">*</span></label>
-            <select class="form-control" id="dr-medications" required>
+            <label for="dr-heart-disease">Have you ever been diagnosed with heart disease? <span class="required">*</span></label>
+            <select class="form-control" id="dr-heart-disease" required>
               <option value="">— Select —</option><option value="yes">Yes</option><option value="no">No</option>
             </select>
+            <span class="field-error" id="dr-heart-disease-error"></span>
           </div>
           <div class="form-group">
-            <label for="dr-recent-illness">Have you had a recent illness or infection? <span class="required">*</span></label>
-            <select class="form-control" id="dr-recent-illness" required>
+            <label for="dr-diabetes">Do you have diabetes? <span class="required">*</span></label>
+            <select class="form-control" id="dr-diabetes" required>
               <option value="">— Select —</option><option value="yes">Yes</option><option value="no">No</option>
             </select>
+            <span class="field-error" id="dr-diabetes-error"></span>
+          </div>
+          <div class="form-group">
+            <label for="dr-blood-pressure">Do you have high or low blood pressure? <span class="required">*</span></label>
+            <select class="form-control" id="dr-blood-pressure" required>
+              <option value="">— Select —</option><option value="yes">Yes</option><option value="no">No</option>
+            </select>
+            <span class="field-error" id="dr-blood-pressure-error"></span>
+          </div>
+          <div class="form-group">
+            <label for="dr-hepatitis">Have you ever been diagnosed with Hepatitis B or C? <span class="required">*</span></label>
+            <select class="form-control" id="dr-hepatitis" required>
+              <option value="">— Select —</option><option value="yes">Yes</option><option value="no">No</option>
+            </select>
+            <span class="field-error" id="dr-hepatitis-error"></span>
+          </div>
+          <div class="form-group">
+            <label for="dr-major-surgery">Have you ever undergone major surgery? <span class="required">*</span></label>
+            <select class="form-control" id="dr-major-surgery" required>
+              <option value="">— Select —</option><option value="yes">Yes</option><option value="no">No</option>
+            </select>
+            <span class="field-error" id="dr-major-surgery-error"></span>
           </div>
           <div class="form-group span-2">
-            <label for="dr-health-details">Additional details (optional)</label>
-            <textarea class="form-control" id="dr-health-details" maxlength="1000" rows="3" placeholder="Add context for the reviewing administrator"></textarea>
+            <label for="dr-bleeding-disorder">Have you ever been diagnosed with a bleeding or blood-clotting disorder? <span class="required">*</span></label>
+            <select class="form-control" id="dr-bleeding-disorder" required>
+              <option value="">— Select —</option><option value="yes">Yes</option><option value="no">No</option>
+            </select>
+            <span class="field-error" id="dr-bleeding-disorder-error"></span>
           </div>
         </div>
 
         <div class="form-divider"></div>
+        <div class="form-section-title">Previous Donation Details</div>
+        <div class="form-group">
+          <label class="form-check">
+            <input type="checkbox" id="dr-first-time" />
+            <span class="form-check-label">I am a first-time donor (no previous donation history)</span>
+          </label>
+        </div>
+        <div class="form-group" id="last-donation-group">
+          <label for="dr-last-donation">Last donation date <span class="required" id="last-donation-req">*</span></label>
+          <input class="form-control" type="date" id="dr-last-donation" />
+          <span class="field-error" id="dr-last-donation-error"></span>
+          <div class="eligibility-banner" id="eligibility-warning">
+            <span>⚠️</span>
+            <span><strong>Reminder:</strong> Wait at least 90 days after whole-blood donation and confirm eligibility with medical staff.</span>
+          </div>
+        </div>
 
+        <div class="form-divider"></div>
         <div class="form-section-title">Verification Documents</div>
-        <p class="field-hint">Upload a clear identity proof and medical certificate. PDF, JPG, JPEG, or PNG; up to 5 MB each.</p>
+        <p class="field-hint">PDF, JPG, JPEG, or PNG; up to 5 MB each. Documents are available only to authorized medical officers for verification.</p>
         <div class="form-grid">
+          <div class="form-group">
+            <label for="dr-identity-document-type">Identity document type <span class="required">*</span></label>
+            <select class="form-control" id="dr-identity-document-type" required>
+              <option value="">— Select —</option>
+              <option value="aadhaar">Aadhaar</option>
+              <option value="identity_card">Identity Card</option>
+            </select>
+            <span class="field-error" id="dr-identity-document-type-error"></span>
+          </div>
           <div class="form-group">
             <label for="dr-identity-document">Identity proof <span class="required">*</span></label>
             <input class="form-control" type="file" id="dr-identity-document" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" />
             <span class="field-error" id="dr-identity-document-error"></span>
             <span class="field-hint" id="identity-document-hint"></span>
           </div>
-          <div class="form-group">
+          <div class="form-group span-2">
             <label for="dr-medical-certificate">Medical certificate <span class="required">*</span></label>
             <input class="form-control" type="file" id="dr-medical-certificate" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" />
             <span class="field-error" id="dr-medical-certificate-error"></span>
@@ -191,107 +269,20 @@
         </div>
 
         <div class="form-divider"></div>
-
-        <!-- Location -->
-        <div class="form-section-title">Location</div>
-
-        <div class="form-grid">
-          <div class="form-group span-2">
-            <label for="dr-city">City <span class="required">*</span></label>
-            <select class="form-control" id="dr-city" required>
-              <option value="">— Select city —</option>
-              <option>Agra</option>
-              <option>Ahmedabad</option>
-              <option>Amritsar</option>
-              <option>Aurangabad</option>
-              <option>Bangalore</option>
-              <option>Bhopal</option>
-              <option>Bhubaneswar</option>
-              <option>Chandigarh</option>
-              <option>Chennai</option>
-              <option>Coimbatore</option>
-              <option>Dehradun</option>
-              <option>Delhi</option>
-              <option>Faridabad</option>
-              <option>Ghaziabad</option>
-              <option>Guwahati</option>
-              <option>Gwalior</option>
-              <option>Hubli</option>
-              <option>Hyderabad</option>
-              <option>Indore</option>
-              <option>Jaipur</option>
-              <option>Jammu</option>
-              <option>Jodhpur</option>
-              <option>Kanpur</option>
-              <option>Kochi</option>
-              <option>Kolkata</option>
-              <option>Kozhikode</option>
-              <option>Lucknow</option>
-              <option>Ludhiana</option>
-              <option>Madurai</option>
-              <option>Mangalore</option>
-              <option>Meerut</option>
-              <option>Mumbai</option>
-              <option>Mysuru</option>
-              <option>Nagpur</option>
-              <option>Nashik</option>
-              <option>Patna</option>
-              <option>Prayagraj</option>
-              <option>Pune</option>
-              <option>Raipur</option>
-              <option>Rajkot</option>
-              <option>Ranchi</option>
-              <option>Shimla</option>
-              <option>Srinagar</option>
-              <option>Surat</option>
-              <option>Thiruvananthapuram</option>
-              <option>Udupi</option>
-              <option>Vadodara</option>
-              <option>Varanasi</option>
-              <option>Vijayawada</option>
-              <option>Visakhapatnam</option>
-            </select>
-            <span class="field-error" id="dr-city-error"></span>
-          </div>
-        </div>
-
-        <div class="form-divider" id="donor-password-divider"></div>
-
-        <div class="form-group" id="donor-password-group">
-          <label for="dr-password">Password <span class="required">*</span></label>
-          <div class="input-group">
-            <input class="form-control" type="password" id="dr-password" placeholder="Minimum 8 characters" autocomplete="new-password" required />
-            <span class="input-group-icon" id="toggle-dr-password" role="button" aria-label="Show/hide password" tabindex="0">👁</span>
-          </div>
-          <span class="field-error" id="dr-password-error"></span>
-          <span class="field-hint">At least 8 characters.</span>
-        </div>
-
-        <div class="form-group" id="donor-confirm-password-group">
-          <label for="dr-confirm-password">Confirm password <span class="required">*</span></label>
-          <div class="input-group">
-            <input class="form-control" type="password" id="dr-confirm-password" placeholder="Repeat your password" autocomplete="new-password" required />
-            <span class="input-group-icon" id="toggle-dr-confirm-password" role="button" aria-label="Show/hide password" tabindex="0">👁</span>
-          </div>
-          <span class="field-error" id="dr-confirm-password-error"></span>
-        </div>
-
-        <div class="form-divider"></div>
-
+        <div class="form-section-title">Donor Consent and Declaration</div>
+        <p>By registering as a blood donor on Blood Bridge, I understand and agree to the full <a href="privacy-policy.html" target="_blank" rel="noopener">Privacy Policy and Donor Consent</a>.</p>
         <div class="form-group">
-          <label class="form-check">
-            <input type="checkbox" id="dr-consent" required />
-            <span class="form-check-label">
-              I confirm that the information provided is accurate. I understand that Blood Bridge
-              will share my contact details with requesters only when I accept a blood request.
-            </span>
-          </label>
-          <span class="field-error" id="dr-consent-error"></span>
+          <label class="form-check"><input type="checkbox" id="dr-consent-9" required /><span class="form-check-label">I understand that submitting this registration does not automatically qualify me as an eligible blood donor. Final eligibility will be determined by the authorised medical professional.</span></label>
+          <span class="field-error" id="dr-consent-9-error"></span>
         </div>
 
-        <button type="submit" class="btn btn-primary btn-block btn-lg" style="margin-top:8px;" id="dr-submit-btn">
-          Register as Donor
+        <button type="button" class="btn btn-outline btn-block btn-lg" id="dr-back-btn">
+          Back
         </button>
+        <button type="submit" class="btn btn-primary btn-block btn-lg" style="margin-top:8px;" id="dr-submit-btn">
+          Submit Registration
+        </button>
+        </div>
       </form>
     </div>
 
@@ -305,7 +296,7 @@
       <h2 class="modal-title" id="success-modal-title">Application Submitted</h2>
     </div>
     <div class="modal-body">
-      Thank you for applying to become a donor. Your application is pending verification. You can check its status after signing in.
+      Your registration has been submitted and is under verification. You can check its status after signing in.
     </div>
     <div class="modal-footer">
       <a class="btn btn-primary" id="donor-success-link" href="login.html">Go to Login Page</a>

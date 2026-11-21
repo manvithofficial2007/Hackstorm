@@ -97,7 +97,7 @@
 
     <!-- Age block banner (donor only) -->
     <div id="age-block-banner" class="alert alert-danger" style="display:none;" role="alert">
-      ⛔ You must be at least 18 years old to register as a blood donor.
+      Donors must be older than 18 and younger than 65.
     </div>
 
     <form id="register-form" novalidate>
@@ -109,6 +109,18 @@
         <label for="reg-name">Full name <span class="required">*</span></label>
         <input class="form-control" type="text" id="reg-name" placeholder="Arjun Sharma" autocomplete="name" required />
         <span class="field-error" id="reg-name-error"></span>
+      </div>
+
+      <div class="form-group">
+        <label for="reg-gender">Gender <span class="required">*</span></label>
+        <select class="form-control" id="reg-gender" required>
+          <option value="">— Select —</option>
+          <option value="female">Female</option>
+          <option value="male">Male</option>
+          <option value="non-binary">Non-binary</option>
+          <option value="prefer_not_to_say">Prefer not to say</option>
+        </select>
+        <span class="field-error" id="reg-gender-error"></span>
       </div>
 
       <div class="form-grid">
@@ -249,7 +261,7 @@
         <label class="form-check" style="font-weight:400;">
           <input type="checkbox" id="reg-terms" />
           <span class="form-check-label">
-            I agree to the <a href="#" target="_blank">Terms of Use</a> and <a href="#" target="_blank">Privacy Policy</a>
+            I agree to the <a href="#" target="_blank">Terms of Use</a> and <a href="privacy-policy.html" target="_blank" rel="noopener">Privacy Policy</a>
           </span>
         </label>
         <span class="field-error" id="reg-terms-error"></span>
@@ -302,6 +314,10 @@
 let _currentRole = 'requester';
 
 function switchRole(role) {
+  if (role === 'donor') {
+    window.location.href = 'donor-register.html';
+    return;
+  }
   _currentRole = role;
 
   // Toggle button styles
@@ -352,11 +368,14 @@ if (addingRequesterRole) {
   const nameInput = document.getElementById('reg-name');
   const emailInput = document.getElementById('reg-email');
   const phoneInput = document.getElementById('reg-phone');
+  const genderInput = document.getElementById('reg-gender');
   nameInput.value = currentAccount.name || '';
   nameInput.readOnly = true;
   emailInput.value = currentAccount.email || '';
   phoneInput.value = currentAccount.phone || '';
   phoneInput.readOnly = true;
+  genderInput.value = currentAccount.gender || '';
+  genderInput.disabled = !!currentAccount.gender;
 
   ['reg-password', 'reg-confirm'].forEach(id => {
     const input = document.getElementById(id);
@@ -377,7 +396,7 @@ document.getElementById('reg-dob').addEventListener('change', function() {
 
   const banner = document.getElementById('age-block-banner');
   const btn    = document.getElementById('reg-submit-btn');
-  if (age < 18) { banner.style.display = 'flex'; btn.disabled = true; }
+  if (age <= 18 || age >= 65) { banner.style.display = 'flex'; btn.disabled = true; }
   else          { banner.style.display = 'none';  btn.disabled = false; }
 });
 
@@ -431,6 +450,7 @@ async function submitRequester(form) {
 
   const checks = [
     validateRequired('reg-name',  'Full name is required.'),
+    validateRequired('reg-gender', 'Select your gender.'),
     validateEmail('reg-email'),
     validatePhone('reg-phone'),
   ];
@@ -454,6 +474,7 @@ async function submitRequester(form) {
     name:     document.getElementById('reg-name').value.trim(),
     email:    document.getElementById('reg-email').value.trim(),
     phone:    document.getElementById('reg-phone').value.trim(),
+    gender:   document.getElementById('reg-gender').value,
     password: document.getElementById('reg-password').value,
     role:     'requester',
   };
@@ -481,8 +502,8 @@ async function submitRequester(form) {
 
 async function submitDonor(form) {
   const age = parseInt(document.getElementById('reg-age').value, 10);
-  if (age < 18) {
-    showAlert('register-alert', 'You must be at least 18 years old to register as a donor.', 'danger');
+  if (!(age > 18 && age < 65)) {
+    showAlert('register-alert', 'Donors must be older than 18 and younger than 65.', 'danger');
     return;
   }
 

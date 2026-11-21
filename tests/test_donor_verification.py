@@ -1,9 +1,10 @@
+import json
 import os
 import tempfile
 import unittest
 from io import BytesIO
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 os.environ.setdefault("MYSQL_PASSWORD", "test")
 os.environ.setdefault("MYSQL_DATABASE", "blood_bridge")
@@ -22,6 +23,31 @@ class DonorVerificationTests(unittest.TestCase):
 
     def auth_headers(self, token):
         return {"Authorization": f"Bearer {token}"}
+
+    def test_startup_adds_missing_registration_columns_idempotently(self):
+        inspector = MagicMock()
+        inspector.get_columns.return_value = [{"name": "health_questionnaire"}]
+        transaction = MagicMock()
+        connection = transaction.__enter__.return_value
+
+        with blood_bridge.app.app_context():
+            with (
+                patch("app.inspect", return_value=inspector),
+                patch.object(blood_bridge.db.engine, "begin", return_value=transaction),
+            ):
+                blood_bridge.ensure_missing_columns(
+                    "donor_details",
+                    {
+                        "health_questionnaire": "JSON NULL",
+                        "identity_document_type": "VARCHAR(32) NULL",
+                    },
+                )
+
+        connection.execute.assert_called_once()
+        statement = str(connection.execute.call_args.args[0])
+        self.assertIn("ALTER TABLE donor_details", statement)
+        self.assertIn("identity_document_type", statement)
+        self.assertIn("IF NOT EXISTS", statement)
 
     def test_application_document_uploads_are_private_and_validated(self):
         with tempfile.TemporaryDirectory() as upload_dir:
@@ -60,15 +86,109 @@ class DonorVerificationTests(unittest.TestCase):
     def test_health_questionnaire_requires_all_answers(self):
         with self.assertRaisesRegex(ValueError, "Answer every"):
             blood_bridge.parse_health_questionnaire({"medical_conditions": "no"})
+        answers = {
+            "medical_conditions": "no",
+            "heart_disease": "no",
+            "diabetes": "no",
+            "blood_pressure": "no",
+            "hepatitis_b_or_c": "no",
+            "major_surgery": "no",
+            "bleeding_disorder": "no",
+        }
         answers = blood_bridge.parse_health_questionnaire(
-            {
-                "medical_conditions": "no",
-                "prescription_medication": "yes",
-                "recent_illness": "no",
-                "details": "Current prescription",
-            }
+            {**answers, "details": "No additional details"}
         )
-        self.assertEqual(answers["details"], "Current prescription")
+        self.assertEqual(answers["details"], "No additional details")
+
+    def test_donor_age_limit_is_strictly_over_18_and_under_65(self):
+        self.assertFalse(blood_bridge.donor_age_is_valid(18))
+        self.assertTrue(blood_bridge.donor_age_is_valid(19))
+        self.assertTrue(blood_bridge.donor_age_is_valid(64))
+        self.assertFalse(blood_bridge.donor_age_is_valid(65))
+
+    def test_phone_and_declaration_validation(self):
+        self.assertTrue(blood_bridge.valid_phone_number("1234567890"))
+        self.assertFalse(blood_bridge.valid_phone_number("12345"))
+        self.assertFalse(blood_bridge.valid_phone_number("+911234567890"))
+        declarations = {"consent_9": "true"}
+        self.assertTrue(blood_bridge.donor_consent_complete(declarations))
+        declarations["consent_9"] = "false"
+        self.assertFalse(blood_bridge.donor_consent_complete(declarations))
+
+    def test_requester_registration_rejects_an_existing_phone_number(self):
+        with (
+            patch("app.current_user", return_value=None),
+            patch("app.phone_number_in_use", return_value=True),
+        ):
+            response = self.client.post(
+                "/api/auth/register",
+                json={
+                    "name": "Requester",
+                    "email": "requester@example.com",
+                    "phone": "1234567890",
+                    "password": "long-password",
+                    "gender": "female",
+                    "role": "requester",
+                },
+            )
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("phone number is already registered", response.json["message"])
+
+    def test_adding_requester_role_requires_the_existing_phone_number(self):
+        donor = SimpleNamespace(
+            email="donor@example.com",
+            phone_number="1234567890",
+            gender="female",
+            requester=None,
+        )
+        with (
+            patch("app.current_user", return_value=donor),
+            patch("app.user_has_role", return_value=True),
+        ):
+            response = self.client.post(
+                "/api/auth/register",
+                json={
+                    "name": "Donor",
+                    "email": "donor@example.com",
+                    "phone": "0987654321",
+                    "gender": "female",
+                    "role": "requester",
+                },
+            )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("same phone number", response.json["message"])
+
+    def test_donor_registration_rejects_age_boundaries(self):
+        today = blood_bridge.date.today()
+        questionnaire = {
+            field: "no" for field in blood_bridge.QUESTIONNAIRE_FIELDS
+        }
+        base_data = {
+            "name": "Donor",
+            "email": "donor@example.com",
+            "phone": "1234567890",
+            "gender": "female",
+            "address": "1 Main Street",
+            "password": "long-password",
+            "blood_group": "O+",
+            "city": "Delhi",
+            "identity_document_type": "aadhaar",
+            "health_questionnaire": json.dumps(questionnaire),
+            "consent_9": "true",
+        }
+        with patch("app.current_user", return_value=None):
+            for age in (18, 65):
+                with self.subTest(age=age):
+                    response = self.client.post(
+                        "/api/donors/register",
+                        data={
+                            **base_data,
+                            "dob": today.replace(year=today.year - age).isoformat(),
+                        },
+                        content_type="multipart/form-data",
+                    )
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn("older than 18", response.json["message"])
 
     def test_donor_cannot_use_accepted_only_routes_before_approval(self):
         donor = SimpleNamespace(

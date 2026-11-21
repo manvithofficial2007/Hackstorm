@@ -28,6 +28,9 @@ PRIVATE_UPLOAD_DIR = os.getenv(
     "PRIVATE_UPLOAD_DIR", os.path.join(BASE_DIR, "instance", "private_uploads")
 )
 MAX_DOCUMENT_SIZE = 5 * 1024 * 1024
+DONOR_CONSENT_VERSION = "1.0"
+VALID_GENDERS = {"female", "male", "non-binary", "prefer_not_to_say"}
+DONOR_CONSENT_FIELDS = ("consent_9",)
 ALLOWED_DOCUMENTS = {
     ".pdf": (b"%PDF-", "application/pdf"),
     ".jpg": (b"\xff\xd8\xff", "image/jpeg"),
@@ -36,8 +39,12 @@ ALLOWED_DOCUMENTS = {
 }
 QUESTIONNAIRE_FIELDS = (
     "medical_conditions",
-    "prescription_medication",
-    "recent_illness",
+    "heart_disease",
+    "diabetes",
+    "blood_pressure",
+    "hepatitis_b_or_c",
+    "major_surgery",
+    "bleeding_disorder",
 )
 
 
@@ -113,9 +120,11 @@ class User(db.Model):
     user_id = db.Column(BigInteger, primary_key=True, autoincrement=True)
     full_name = db.Column(db.String(150), nullable=False)
     email = db.Column(db.String(150), nullable=False, unique=True)
-    phone_number = db.Column(db.String(20), nullable=False)
+    phone_number = db.Column(db.String(20), nullable=False, unique=True)
     password_hash = db.Column(db.String(255), nullable=False)
     role = db.Column(db.String(32), nullable=False)
+    gender = db.Column(db.String(32))
+    address = db.Column(db.String(255))
     city = db.Column(db.String(100))
     pincode = db.Column(db.String(20))
     account_status = db.Column(db.String(32), nullable=False, default="active")
@@ -149,8 +158,11 @@ class DonorDetails(db.Model):
     verification_status = db.Column(db.String(20), nullable=False, default="pending")
     verification_remarks = db.Column(db.Text)
     health_questionnaire = db.Column(db.JSON)
+    identity_document_type = db.Column(db.String(32))
     identity_document_path = db.Column(db.String(255))
     medical_certificate_path = db.Column(db.String(255))
+    donor_consent_version = db.Column(db.String(32))
+    donor_consent_at = db.Column(db.DateTime)
     availability_status = db.Column(
         db.String(32), nullable=False, default="available"
     )
@@ -281,6 +293,24 @@ class DeviceToken(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
 
+def ensure_missing_columns(table_name, column_definitions):
+    existing_columns = {
+        column["name"] for column in inspect(db.engine).get_columns(table_name)
+    }
+    for column_name, definition in column_definitions.items():
+        if column_name in existing_columns:
+            continue
+        app.logger.info("Adding missing database column %s.%s", table_name, column_name)
+        with db.engine.begin() as connection:
+            connection.execute(
+                text(
+                    f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS "
+                    f"{column_name} {definition}"
+                )
+            )
+        existing_columns.add(column_name)
+
+
 def database_startup_check():
     """Fail startup unless the configured MySQL database and project tables are usable."""
     try:
@@ -311,6 +341,21 @@ def database_startup_check():
             "database/blood_bridge_schema.sql in MySQL Workbench. Missing: "
             + ", ".join(sorted(missing_tables))
         )
+    ensure_missing_columns(
+        "donor_details",
+        {
+            "identity_document_type": "VARCHAR(32) NULL",
+            "donor_consent_version": "VARCHAR(32) NULL",
+            "donor_consent_at": "DATETIME NULL",
+        },
+    )
+    ensure_missing_columns(
+        "users",
+        {
+            "gender": "VARCHAR(32) NULL",
+            "address": "VARCHAR(255) NULL",
+        },
+    )
     donor_columns = {
         column["name"] for column in inspect(db.engine).get_columns("donor_details")
     }
@@ -319,16 +364,29 @@ def database_startup_check():
         "verification_status",
         "verification_remarks",
         "health_questionnaire",
+        "identity_document_type",
         "identity_document_path",
         "medical_certificate_path",
+        "donor_consent_version",
+        "donor_consent_at",
         "application_submitted_at",
     }
     missing_columns = verification_columns - donor_columns
     if missing_columns:
         raise RuntimeError(
             "MySQL is connected, but donor verification columns are missing. Run "
-            "database/add_donor_verification.sql. Missing: "
+            "database/blood_bridge_schema.sql. Missing: "
             + ", ".join(sorted(missing_columns))
+        )
+    user_columns = {
+        column["name"] for column in inspect(db.engine).get_columns("users")
+    }
+    missing_user_columns = {"gender", "address"} - user_columns
+    if missing_user_columns:
+        raise RuntimeError(
+            "MySQL is connected, but donor/requester registration columns are missing. "
+            "Run database/blood_bridge_schema.sql. Missing: "
+            + ", ".join(sorted(missing_user_columns))
         )
 
 
@@ -478,6 +536,25 @@ def parse_health_questionnaire(value):
     return {**{field: answers[field] for field in QUESTIONNAIRE_FIELDS}, "details": details}
 
 
+def valid_phone_number(value):
+    return bool(re.fullmatch(r"\d{10}", str(value or "").strip()))
+
+
+def phone_number_in_use(phone, exclude_user_id=None):
+    query = User.query.filter(User.phone_number == phone)
+    if exclude_user_id is not None:
+        query = query.filter(User.user_id != exclude_user_id)
+    return query.first() is not None
+
+
+def valid_gender(value):
+    return str(value or "").strip().lower() in VALID_GENDERS
+
+
+def donor_consent_complete(data):
+    return all(form_boolean(data.get(field)) for field in DONOR_CONSENT_FIELDS)
+
+
 def store_application_documents(required, previous=None):
     previous = previous or {}
     stored = {}
@@ -535,6 +612,10 @@ def donor_age(date_of_birth, today=None):
     )
 
 
+def donor_age_is_valid(age):
+    return 18 < age < 65
+
+
 def normalized_email(value):
     return str(value or "").strip().lower()
 
@@ -560,6 +641,8 @@ def serialize_user(user):
         "name": user.full_name,
         "email": user.email,
         "phone": user.phone_number,
+        "gender": user.gender,
+        "address": user.address,
         "role": user.role,
         "roles": roles,
         "city": user.city,
@@ -644,7 +727,7 @@ def serialize_bank_stock(stock):
 
 def donor_is_eligible(donor, today=None):
     today = today or date.today()
-    if donor.age < 18:
+    if not donor_age_is_valid(donor.age):
         return False
     if donor.last_donation_date is None:
         return True
@@ -888,7 +971,7 @@ def email_matching_donors(record, requester_user_id):
 
 
 INELIGIBLE_MESSAGE = (
-    "You are not eligible to donate yet. You must complete 90 days after your last donation."
+    "You must be older than 18 and younger than 65, and complete 90 days after your last donation."
 )
 
 
@@ -914,18 +997,34 @@ def register_user():
         return jsonify(message="Public registration for admin is not allowed."), 403
     if role not in {"requester", "blood_bank"}:
         return jsonify(message="Use the donor registration form to register as a donor."), 400
+    if role == "requester":
+        gender = str(data.get("gender") or "").strip().lower()
+        if not valid_phone_number(phone):
+            return jsonify(message="Enter a valid 10-digit phone number."), 400
+        if not valid_gender(gender):
+            return jsonify(message="Select a valid gender."), 400
     if user is not None:
         if role != "requester" or not user_has_role(user, "donor"):
             return jsonify(message="Only a donor can register as a requester."), 403
         if user.requester is not None:
             return jsonify(message="You are already registered as a requester."), 409
+        if phone != user.phone_number:
+            return jsonify(message="Use the same phone number as your existing donor account."), 400
+        if user.gender and user.gender != gender:
+            return jsonify(message="Use the same gender as your existing account."), 400
     else:
         if not name or not email or not phone or not password:
             return jsonify(message="Name, email, phone and password are required."), 400
+        if role == "requester" and phone_number_in_use(phone):
+            return jsonify(
+                message="This phone number is already registered. Use your existing account or enter a different number."
+            ), 409
         if len(password) < 8:
             return jsonify(message="Password must be at least 8 characters long."), 400
         if User.query.filter_by(email=email).first():
-            return jsonify(message="An account with this email already exists."), 409
+            return jsonify(
+                message="An account with this email already exists. Sign in to add another role to that account."
+            ), 409
 
         user = User(
             full_name=name,
@@ -933,9 +1032,12 @@ def register_user():
             phone_number=phone,
             password_hash=generate_password_hash(password),
             role=role,
+            gender=gender if role == "requester" else None,
             city=data.get("city"),
             pincode=data.get("pincode"),
         )
+    if role == "requester":
+        user.gender = gender
     try:
         db.session.add(user)
         if role == "requester":
@@ -979,9 +1081,22 @@ def register_donor():
     name = str(data.get("name") or "").strip()
     email = normalized_email(data.get("email"))
     phone = str(data.get("phone") or "").strip()
+    gender = str(data.get("gender") or "").strip().lower()
+    address = str(data.get("address") or "").strip()
     password = str(data.get("password") or "")
+    identity_document_type = str(data.get("identity_document_type") or "").strip().lower()
     if user is not None and email != normalized_email(user.email):
         return jsonify(message="Incorrect email address."), 400
+    if not valid_phone_number(phone):
+        return jsonify(message="Enter a valid 10-digit phone number."), 400
+    if not valid_gender(gender):
+        return jsonify(message="Select a valid gender."), 400
+    if not address or len(address) > 255:
+        return jsonify(message="Enter an address of 255 characters or fewer."), 400
+    if identity_document_type not in {"aadhaar", "identity_card"}:
+        return jsonify(message="Select Aadhaar or another identity card for identity proof."), 400
+    if not donor_consent_complete(data):
+        return jsonify(message="Accept every donor declaration to continue."), 400
     blood_group = str(data.get("blood_group") or "").strip().upper()
     valid_groups = {"A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"}
     try:
@@ -1002,8 +1117,8 @@ def register_donor():
         return jsonify(message="Name, email, phone, password and city are required."), 400
     if user is None and len(password) < 8:
         return jsonify(message="Password must be at least 8 characters long."), 400
-    if age < 18:
-        return jsonify(message="You must be at least 18 years old to register as a donor."), 400
+    if not donor_age_is_valid(age):
+        return jsonify(message="Donors must be older than 18 and younger than 65."), 400
     if blood_group not in valid_groups:
         return jsonify(message="Select a valid blood group."), 400
     if last_donation and last_donation > date.today():
@@ -1013,9 +1128,19 @@ def register_donor():
             return jsonify(message="Only a requester can register as a donor."), 403
         if user.donor is not None:
             return jsonify(message="You are already registered as a donor."), 409
+        if phone != user.phone_number:
+            return jsonify(message="Use the same phone number as your existing requester account."), 400
+        if user.gender and user.gender != gender:
+            return jsonify(message="Use the same gender as your existing account."), 400
     else:
+        if phone_number_in_use(phone):
+            return jsonify(
+                message="This phone number is already registered. Use your existing account or enter a different number."
+            ), 409
         if User.query.filter_by(email=email).first():
-            return jsonify(message="An account with this email already exists."), 409
+            return jsonify(
+                message="An account with this email already exists. Sign in to add donor access to that account."
+            ), 409
 
     try:
         documents, created_paths = store_application_documents(required=True)
@@ -1034,9 +1159,14 @@ def register_donor():
             phone_number=phone,
             password_hash=generate_password_hash(password),
             role="donor",
+            gender=gender,
+            address=address,
             city=str(data["city"]).strip(),
             pincode=data.get("pincode"),
         )
+    if user is not None:
+        user.gender = gender
+        user.address = address
     donor = DonorDetails(
         age=age,
         date_of_birth=date_of_birth,
@@ -1045,8 +1175,11 @@ def register_donor():
         verification_status="pending",
         application_submitted_at=datetime.utcnow(),
         health_questionnaire=questionnaire,
+        identity_document_type=identity_document_type,
         identity_document_path=documents["identity_document"],
         medical_certificate_path=documents["medical_certificate"],
+        donor_consent_version=DONOR_CONSENT_VERSION,
+        donor_consent_at=datetime.utcnow(),
         availability_status="available" if form_boolean(data.get("available")) else "unavailable",
         eligible_status="eligible",
     )
@@ -1087,6 +1220,8 @@ def donor_application():
         phone=user.phone_number,
         age=donor.age,
         date_of_birth=donor.date_of_birth.isoformat() if donor.date_of_birth else None,
+        gender=user.gender,
+        address=user.address or "",
         blood_group=donor.blood_group,
         last_donation=donor.last_donation_date.isoformat()
         if donor.last_donation_date
@@ -1094,6 +1229,11 @@ def donor_application():
         available=donor.availability_status == "available",
         city=user.city or "",
         health_questionnaire=donor.health_questionnaire or {},
+        identity_document_type=donor.identity_document_type or "",
+        consent_version=donor.donor_consent_version or "",
+        consent_at=donor.donor_consent_at.isoformat() + "Z"
+        if donor.donor_consent_at
+        else None,
         has_identity_document=bool(donor.identity_document_path),
         has_medical_certificate=bool(donor.medical_certificate_path),
     )
@@ -1118,6 +1258,9 @@ def resubmit_donor_application():
         return jsonify(message="Incorrect email address."), 400
     name = str(data.get("name") or "").strip()
     phone = str(data.get("phone") or "").strip()
+    gender = str(data.get("gender") or "").strip().lower()
+    address = str(data.get("address") or "").strip()
+    identity_document_type = str(data.get("identity_document_type") or "").strip().lower()
     city = str(data.get("city") or "").strip()
     blood_group = str(data.get("blood_group") or "").strip().upper()
     valid_groups = {"A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"}
@@ -1131,16 +1274,25 @@ def resubmit_donor_application():
         date_of_birth = donor.date_of_birth
     if (
         not name
-        or not phone
+        or not valid_phone_number(phone)
+        or not valid_gender(gender)
+        or not address
+        or len(address) > 255
         or not city
         or date_of_birth is None
         or date_of_birth > date.today()
         or blood_group not in valid_groups
     ):
-        return jsonify(message="Provide a valid name, phone, date of birth, blood group and city."), 400
+        return jsonify(message="Provide valid personal details, date of birth, blood group and city."), 400
     age = donor_age(date_of_birth)
-    if age < 18:
-        return jsonify(message="You must be at least 18 years old to register as a donor."), 400
+    if not donor_age_is_valid(age):
+        return jsonify(message="Donors must be older than 18 and younger than 65."), 400
+    if identity_document_type not in {"aadhaar", "identity_card"}:
+        return jsonify(message="Select Aadhaar or another identity card for identity proof."), 400
+    if not donor_consent_complete(data):
+        return jsonify(message="Accept every donor declaration to continue."), 400
+    if phone_number_in_use(phone, exclude_user_id=user.user_id):
+        return jsonify(message="This phone number is already registered to another account."), 409
     if last_donation and last_donation > date.today():
         return jsonify(message="Last donation date cannot be in the future."), 400
     try:
@@ -1166,8 +1318,11 @@ def resubmit_donor_application():
     donor.blood_group = blood_group
     donor.last_donation_date = last_donation
     donor.health_questionnaire = questionnaire
+    donor.identity_document_type = identity_document_type
     donor.identity_document_path = documents["identity_document"]
     donor.medical_certificate_path = documents["medical_certificate"]
+    donor.donor_consent_version = DONOR_CONSENT_VERSION
+    donor.donor_consent_at = datetime.utcnow()
     donor.verification_status = "pending"
     donor.verification_remarks = None
     donor.application_submitted_at = datetime.utcnow()
@@ -1178,6 +1333,8 @@ def resubmit_donor_application():
     )
     user.full_name = name
     user.phone_number = phone
+    user.gender = gender
+    user.address = address
     user.city = city
     try:
         db.session.commit()
@@ -1420,7 +1577,7 @@ def accept_request(request_id):
         return jsonify(message="Donor profile not found."), 404
     if donor.availability_status != "available":
         return jsonify(message="Mark yourself available before accepting a request."), 400
-    if donor.age < 18 or not donor_is_eligible(donor):
+    if not donor_age_is_valid(donor.age) or not donor_is_eligible(donor):
         return jsonify(message=INELIGIBLE_MESSAGE), 400
 
     record = db.session.execute(
@@ -1600,6 +1757,8 @@ def serialize_donor_application(donor, include_details=True):
     }
     if include_details:
         application.update(
+            gender=user.gender,
+            address=user.address or "",
             city=user.city or "",
             age=donor.age,
             date_of_birth=donor.date_of_birth.isoformat() if donor.date_of_birth else None,
@@ -1608,6 +1767,11 @@ def serialize_donor_application(donor, include_details=True):
             else None,
             available=donor.availability_status == "available",
             health_questionnaire=donor.health_questionnaire or {},
+            identity_document_type=donor.identity_document_type or "",
+            consent_version=donor.donor_consent_version or "",
+            consent_at=donor.donor_consent_at.isoformat() + "Z"
+            if donor.donor_consent_at
+            else None,
             has_identity_document=bool(donor.identity_document_path),
             has_medical_certificate=bool(donor.medical_certificate_path),
         )

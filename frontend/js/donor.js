@@ -25,6 +25,8 @@ async function initDonorRegisterForm() {
       emailInput.readOnly = true;
     }
     if (phoneInput) phoneInput.value = user.phone || '';
+    document.getElementById('dr-gender').value = user.gender || '';
+    document.getElementById('dr-address').value = user.address || '';
     if (!isCorrection) {
       if (nameInput) nameInput.readOnly = true;
       if (phoneInput) phoneInput.readOnly = true;
@@ -54,7 +56,11 @@ async function initDonorRegisterForm() {
     document.getElementById('dr-phone').value = application.phone || '';
     document.getElementById('dr-dob').value = application.date_of_birth || '';
     document.getElementById('dr-age').value = application.age || '';
+    document.getElementById('dr-gender').value = application.gender || '';
+    document.getElementById('dr-address').value = application.address || '';
     document.getElementById('dr-blood-group').value = application.blood_group || '';
+    document.getElementById('dr-identity-document-type').value =
+      application.identity_document_type || '';
     document.getElementById('dr-availability').value = application.available ? 'available' : 'unavailable';
     document.getElementById('dr-city').value = application.city || '';
     document.getElementById('dr-last-donation').value = application.last_donation || '';
@@ -63,10 +69,18 @@ async function initDonorRegisterForm() {
     document.getElementById('last-donation-req').style.display =
       application.last_donation ? 'inline' : 'none';
     const answers = application.health_questionnaire || {};
-    document.getElementById('dr-medical-conditions').value = answers.medical_conditions || '';
-    document.getElementById('dr-medications').value = answers.prescription_medication || '';
-    document.getElementById('dr-recent-illness').value = answers.recent_illness || '';
-    document.getElementById('dr-health-details').value = answers.details || '';
+    const questionnaireFields = {
+      medical_conditions: 'dr-medical-conditions',
+      heart_disease: 'dr-heart-disease',
+      diabetes: 'dr-diabetes',
+      blood_pressure: 'dr-blood-pressure',
+      hepatitis_b_or_c: 'dr-hepatitis',
+      major_surgery: 'dr-major-surgery',
+      bleeding_disorder: 'dr-bleeding-disorder',
+    };
+    Object.entries(questionnaireFields).forEach(([key, id]) => {
+      document.getElementById(id).value = answers[key] || '';
+    });
     document.getElementById('donor-form-subtitle').textContent = 'Correct the requested information and resubmit your donor application.';
     document.querySelector('.form-card-title').textContent = 'Correct Donor Application';
     document.getElementById('dr-submit-btn').textContent = 'Resubmit for Verification';
@@ -92,6 +106,53 @@ async function initDonorRegisterForm() {
   const eligWarn        = document.getElementById('eligibility-warning');
   const ageBlockBanner  = document.getElementById('age-block-banner');
   const submitBtn       = document.getElementById('dr-submit-btn');
+  const sectionOne      = document.getElementById('dr-section-1');
+  const sectionTwo      = document.getElementById('dr-section-2');
+
+  document.getElementById('dr-next-btn')?.addEventListener('click', () => {
+    clearAllErrors(form);
+    hideAlert('donor-reg-alert');
+
+    const age = parseInt(ageInput?.value, 10);
+    if (!(age > 18 && age < 65)) {
+      showAlert('donor-reg-alert', 'Donors must be older than 18 and younger than 65.', 'danger');
+      return;
+    }
+
+    const checks = [
+      validateRequired('dr-name', 'Full name is required.'),
+      validateRequired('dr-dob', 'Date of birth is required.'),
+      validateRequired('dr-gender', 'Select your gender.'),
+      validateEmail('dr-email'),
+      validatePhone('dr-phone'),
+      validateRequired('dr-address', 'Address is required.'),
+      validateRequired('dr-city', 'City is required.'),
+      validateRequired('dr-blood-group', 'Blood group is required.'),
+      validateRequired('dr-availability', 'Please select your availability.'),
+    ];
+    const loggedIn = isLoggedIn();
+    if (!loggedIn) {
+      checks.push(validateMinLength('dr-password', 8, 'Password'));
+      const password = document.getElementById('dr-password').value;
+      const confirmPassword = document.getElementById('dr-confirm-password').value;
+      if (password !== confirmPassword) {
+        showFieldError('dr-confirm-password', 'Passwords do not match.');
+        checks.push(false);
+      }
+    }
+    if (checks.some(result => !result)) return;
+
+    sectionOne.style.display = 'none';
+    sectionTwo.style.display = 'block';
+    sectionTwo.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
+  document.getElementById('dr-back-btn')?.addEventListener('click', () => {
+    sectionTwo.style.display = 'none';
+    sectionOne.style.display = 'block';
+    sectionOne.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
   if (isCorrection) {
     const dob = new Date(dobInput.value);
     if (!Number.isNaN(dob.getTime())) {
@@ -115,7 +176,7 @@ async function initDonorRegisterForm() {
 
       ageInput.value = age;
 
-      if (age < 18) {
+      if (age <= 18 || age >= 65) {
         ageBlockBanner.style.display = 'flex';
         submitBtn.disabled = true;
       } else {
@@ -162,8 +223,8 @@ async function handleDonorRegisterSubmit(e, isCorrection = false) {
 
   // Age block check
   const age = parseInt(document.getElementById('dr-age')?.value, 10);
-  if (age < 18) {
-    showAlert('donor-reg-alert', 'You must be at least 18 years old to register as a donor.', 'danger');
+  if (!(age > 18 && age < 65)) {
+    showAlert('donor-reg-alert', 'Donors must be older than 18 and younger than 65.', 'danger');
     return;
   }
 
@@ -174,13 +235,24 @@ async function handleDonorRegisterSubmit(e, isCorrection = false) {
     validateEmail('dr-email'),
     validatePhone('dr-phone'),
     validateRequired('dr-dob', 'Date of birth is required.'),
+    validateRequired('dr-gender', 'Select your gender.'),
+    validateRequired('dr-address', 'Address is required.'),
     validateRequired('dr-blood-group', 'Blood group is required.'),
     validateRequired('dr-availability', 'Please select your availability.'),
     validateRequired('dr-city', 'City is required.'),
-    validateRequired('dr-medical-conditions', 'Answer the health questionnaire.'),
-    validateRequired('dr-medications', 'Answer the health questionnaire.'),
-    validateRequired('dr-recent-illness', 'Answer the health questionnaire.'),
+    validateRequired('dr-identity-document-type', 'Select your identity document type.'),
   ];
+  for (const fieldId of [
+    'dr-medical-conditions',
+    'dr-heart-disease',
+    'dr-diabetes',
+    'dr-blood-pressure',
+    'dr-hepatitis',
+    'dr-major-surgery',
+    'dr-bleeding-disorder',
+  ]) {
+    checks.push(validateRequired(fieldId, 'Answer every health questionnaire question.'));
+  }
 
   const password = document.getElementById('dr-password').value;
   const confirmPassword = document.getElementById('dr-confirm-password').value;
@@ -207,9 +279,9 @@ async function handleDonorRegisterSubmit(e, isCorrection = false) {
     }
   }
 
-  const consentCheck = document.getElementById('dr-consent');
-  if (consentCheck && !consentCheck.checked) {
-    showFieldError('dr-consent', 'You must accept the consent statement to register.');
+  const consentField = document.getElementById('dr-consent-9');
+  if (!consentField.checked) {
+    showFieldError('dr-consent-9', 'You must accept this declaration to register.');
     checks.push(false);
   }
 
@@ -222,6 +294,8 @@ async function handleDonorRegisterSubmit(e, isCorrection = false) {
   payload.append('name', document.getElementById('dr-name').value.trim());
   payload.append('email', document.getElementById('dr-email').value.trim());
   payload.append('phone', document.getElementById('dr-phone').value.trim());
+  payload.append('gender', document.getElementById('dr-gender').value);
+  payload.append('address', document.getElementById('dr-address').value.trim());
   payload.append('password', password);
   payload.append('dob', document.getElementById('dr-dob').value);
   payload.append('age', String(age));
@@ -229,11 +303,20 @@ async function handleDonorRegisterSubmit(e, isCorrection = false) {
   payload.append('available', String(document.getElementById('dr-availability').value === 'available'));
   payload.append('last_donation', isFirstTime ? '' : document.getElementById('dr-last-donation').value);
   payload.append('city', document.getElementById('dr-city').value);
+  payload.append(
+    'identity_document_type',
+    document.getElementById('dr-identity-document-type').value
+  );
+  payload.append('consent_9', String(consentField.checked));
   payload.append('health_questionnaire', JSON.stringify({
     medical_conditions: document.getElementById('dr-medical-conditions').value,
-    prescription_medication: document.getElementById('dr-medications').value,
-    recent_illness: document.getElementById('dr-recent-illness').value,
-    details: document.getElementById('dr-health-details').value.trim(),
+    heart_disease: document.getElementById('dr-heart-disease').value,
+    diabetes: document.getElementById('dr-diabetes').value,
+    blood_pressure: document.getElementById('dr-blood-pressure').value,
+    hepatitis_b_or_c: document.getElementById('dr-hepatitis').value,
+    major_surgery: document.getElementById('dr-major-surgery').value,
+    bleeding_disorder: document.getElementById('dr-bleeding-disorder').value,
+    details: '',
   }));
   for (const [field, inputId] of [
     ['identity_document', 'dr-identity-document'],

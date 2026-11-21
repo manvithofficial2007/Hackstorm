@@ -19,6 +19,12 @@ function formatMedicalDate(value) {
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleDateString();
 }
 
+function formatMedicalDateTime(value) {
+  if (!value) return '—';
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
+}
+
 function setMedicalText(id, value) {
   const element = document.getElementById(id);
   if (element) element.textContent = value;
@@ -92,6 +98,10 @@ async function openMedicalApplication(id) {
     return;
   }
   const application = result.data;
+  const identityDocumentType = {
+    aadhaar: 'Aadhaar',
+    identity_card: 'Identity Card',
+  }[application.identity_document_type] || '—';
   document.getElementById('medical-application-modal-title').textContent =
     `${application.name} · ${application.blood_group}`;
   document.getElementById('medical-personal-details').innerHTML = [
@@ -99,18 +109,27 @@ async function openMedicalApplication(id) {
     medicalReviewItem('Phone', application.phone),
     medicalReviewItem('Age', application.age),
     medicalReviewItem('Date of birth', application.date_of_birth),
+    medicalReviewItem('Gender', application.gender),
+    medicalReviewItem('Address', application.address),
     medicalReviewItem('City', application.city),
     medicalReviewItem('Blood group', application.blood_group),
+    medicalReviewItem('Identity document type', identityDocumentType),
     medicalReviewItem('Last donation', application.last_donation || 'First-time donor'),
     medicalReviewItem('Submitted', formatMedicalDate(application.submitted_at)),
+    medicalReviewItem('Consent version', application.consent_version),
+    medicalReviewItem('Consent date and time', formatMedicalDateTime(application.consent_at)),
     medicalReviewItem('Status', application.status),
     medicalReviewItem('Previous remarks', application.remarks),
   ].join('');
   const questionnaire = application.health_questionnaire || {};
   const healthLabels = {
-    medical_conditions: 'Ongoing medical conditions',
-    prescription_medication: 'Prescription medication',
-    recent_illness: 'Recent illness or infection',
+    medical_conditions: 'Chronic medical conditions',
+    heart_disease: 'Ever diagnosed with heart disease',
+    diabetes: 'Diabetes',
+    blood_pressure: 'High or low blood pressure',
+    hepatitis_b_or_c: 'Ever diagnosed with Hepatitis B or C',
+    major_surgery: 'Ever undergone major surgery',
+    bleeding_disorder: 'Bleeding or blood-clotting disorder',
     details: 'Additional details',
   };
   document.getElementById('medical-health-details').innerHTML =

@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS users (
     phone_number VARCHAR(20) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
     role ENUM('donor', 'requester', 'admin', 'blood_bank', 'medical_officer') NOT NULL,
+    gender VARCHAR(32) DEFAULT NULL,
+    address VARCHAR(255) DEFAULT NULL,
     city VARCHAR(100) DEFAULT NULL,
     pincode VARCHAR(20) DEFAULT NULL,
     account_status ENUM('active', 'inactive', 'suspended') NOT NULL DEFAULT 'active',
@@ -15,6 +17,7 @@ CREATE TABLE IF NOT EXISTS users (
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (user_id),
     UNIQUE KEY uq_users_email (email),
+    UNIQUE KEY uq_users_phone (phone_number),
     KEY idx_users_role (role),
     KEY idx_users_city (city),
     KEY idx_users_pincode (pincode)
@@ -30,8 +33,11 @@ CREATE TABLE IF NOT EXISTS donor_details (
     verification_status VARCHAR(20) NOT NULL DEFAULT 'pending',
     verification_remarks TEXT NULL,
     health_questionnaire JSON NULL,
+    identity_document_type VARCHAR(32) NULL,
     identity_document_path VARCHAR(255) NULL,
     medical_certificate_path VARCHAR(255) NULL,
+    donor_consent_version VARCHAR(32) NULL,
+    donor_consent_at DATETIME NULL,
     availability_status ENUM('available', 'unavailable') NOT NULL DEFAULT 'available',
     eligible_status ENUM('eligible', 'ineligible') NOT NULL DEFAULT 'eligible',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -42,7 +48,7 @@ CREATE TABLE IF NOT EXISTS donor_details (
     KEY idx_donor_blood_group (blood_group),
     KEY idx_donor_available (availability_status),
     CONSTRAINT fk_donor_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
-    CONSTRAINT chk_donor_age CHECK (age >= 18)
+    CONSTRAINT chk_donor_age_range CHECK (age > 18 AND age < 65)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS requester_details (
@@ -166,7 +172,12 @@ ALTER TABLE donor_details
     ADD COLUMN IF NOT EXISTS health_questionnaire JSON NULL AFTER verification_remarks;
 
 ALTER TABLE donor_details
-    ADD COLUMN IF NOT EXISTS identity_document_path VARCHAR(255) NULL AFTER health_questionnaire;
+    ADD COLUMN IF NOT EXISTS identity_document_type VARCHAR(32) NULL
+        AFTER health_questionnaire;
+
+ALTER TABLE donor_details
+    ADD COLUMN IF NOT EXISTS identity_document_path VARCHAR(255) NULL
+        AFTER identity_document_type;
 
 ALTER TABLE donor_details
     ADD COLUMN IF NOT EXISTS medical_certificate_path VARCHAR(255) NULL
@@ -175,6 +186,20 @@ ALTER TABLE donor_details
 ALTER TABLE donor_details
     ADD COLUMN IF NOT EXISTS application_submitted_at DATETIME NOT NULL
         DEFAULT CURRENT_TIMESTAMP;
+
+ALTER TABLE donor_details
+    ADD COLUMN IF NOT EXISTS donor_consent_version VARCHAR(32) NULL
+        AFTER medical_certificate_path;
+
+ALTER TABLE donor_details
+    ADD COLUMN IF NOT EXISTS donor_consent_at DATETIME NULL
+        AFTER donor_consent_version;
+
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS gender VARCHAR(32) NULL AFTER phone_number;
+
+ALTER TABLE users
+    ADD COLUMN IF NOT EXISTS address VARCHAR(255) NULL AFTER gender;
 
 ALTER TABLE donor_details
     MODIFY COLUMN verification_status VARCHAR(20) NOT NULL DEFAULT 'pending';
@@ -187,3 +212,36 @@ ALTER TABLE users
         'blood_bank',
         'medical_officer'
     ) NOT NULL;
+
+SET @phone_index_exists = (
+    SELECT COUNT(1)
+    FROM information_schema.statistics
+    WHERE table_schema = DATABASE()
+      AND table_name = 'users'
+      AND index_name = 'uq_users_phone'
+);
+SET @phone_index_sql = IF(
+    @phone_index_exists = 0,
+    'ALTER TABLE users ADD UNIQUE KEY uq_users_phone (phone_number)',
+    'SELECT 1'
+);
+PREPARE phone_index_stmt FROM @phone_index_sql;
+EXECUTE phone_index_stmt;
+DEALLOCATE PREPARE phone_index_stmt;
+
+SET @donor_age_check_exists = (
+    SELECT COUNT(1)
+    FROM information_schema.table_constraints
+    WHERE constraint_schema = DATABASE()
+      AND table_name = 'donor_details'
+      AND constraint_name = 'chk_donor_age_range'
+      AND constraint_type = 'CHECK'
+);
+SET @donor_age_check_sql = IF(
+    @donor_age_check_exists = 0,
+    'ALTER TABLE donor_details ADD CONSTRAINT chk_donor_age_range CHECK (age > 18 AND age < 65)',
+    'SELECT 1'
+);
+PREPARE donor_age_check_stmt FROM @donor_age_check_sql;
+EXECUTE donor_age_check_stmt;
+DEALLOCATE PREPARE donor_age_check_stmt;

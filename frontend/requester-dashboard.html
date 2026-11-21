@@ -16,7 +16,7 @@
 <nav class="navbar">
   <div class="container navbar-inner">
     <a class="navbar-brand" href="index.html">
-      <span class="brand-icon" aria-hidden="true">🩸</span>
+      <span class="brand-icon" aria-hidden="true"><i data-lucide="droplet"></i></span>
       Blood Bridge
     </a>
     <ul class="navbar-nav">
@@ -25,7 +25,7 @@
     </ul>
     <div class="navbar-actions">
       <a class="nav-dashboard-link" href="requester-dashboard.html">Hello, <strong class="nav-user-name" id="nav-user-name">User</strong></a>
-      <button class="btn btn-ghost btn-sm btn-logout" onclick="logout('index.html')">Log Out</button>
+      <button class="btn btn-ghost btn-sm btn-logout" onclick="logout('index.html')"><i data-lucide="log-out"></i> Log Out</button>
     </div>
     <button class="hamburger" id="hamburger" aria-label="Open menu"><span></span><span></span><span></span></button>
   </div>
@@ -34,7 +34,7 @@
   <a class="nav-link" data-auth-hide="true" href="blood-banks.html">Find Blood</a>
   <a class="nav-link" data-auth-hide="true" href="blood-request.html">New Request</a>
   <div class="navbar-actions">
-    <button class="btn btn-ghost btn-logout" onclick="logout('index.html')">Log Out</button>
+    <button class="btn btn-ghost btn-logout" onclick="logout('index.html')"><i data-lucide="log-out"></i> Log Out</button>
   </div>
 </div>
 
@@ -45,20 +45,20 @@
   <aside class="sidebar" aria-label="Dashboard navigation">
     <nav class="sidebar-nav">
       <a class="sidebar-link active" href="requester-dashboard.html">
-        <span class="link-icon">📋</span>
+        <span class="link-icon"><i data-lucide="clipboard-list"></i></span>
         <span class="link-text">My Requests</span>
       </a>
       <div class="sidebar-divider"></div>
       <a class="sidebar-link" data-role-action="donor" href="donor-register.html" style="display:none;">
-        <span class="link-icon">🫀</span>
+        <span class="link-icon"><i data-lucide="heart-handshake"></i></span>
         <span class="link-text">Become a Donor</span>
       </a>
       <a class="sidebar-link" data-role-link="donor" href="donor-dashboard.html" style="display:none;">
-        <span class="link-icon">🩸</span>
+        <span class="link-icon"><i data-lucide="droplet"></i></span>
         <span class="link-text">Donor Dashboard</span>
       </a>
       <a class="sidebar-link" href="#" onclick="logout('index.html');return false;">
-        <span class="link-icon">🚪</span>
+        <span class="link-icon"><i data-lucide="log-out"></i></span>
         <span class="link-text">Log Out</span>
       </a>
     </nav>
@@ -71,7 +71,7 @@
         <h1 class="dash-title">My Blood Requests</h1>
         <p class="dash-subtitle" id="req-welcome">Track and manage your blood requests.</p>
       </div>
-      <a class="btn btn-primary" href="blood-request.html">+ New Request</a>
+      <a class="btn btn-primary" href="blood-request.html"><i data-lucide="clipboard-plus"></i> New Request</a>
     </div>
 
     <!-- Stat cards -->
@@ -139,7 +139,7 @@
       </div>
 
       <div id="requests-empty" class="empty-state" style="display:none;">
-        <div class="empty-icon">📋</div>
+        <div class="empty-icon"><i data-lucide="file-text"></i></div>
         <h3>No requests yet</h3>
         <p>Submit your first blood request to get started.</p>
         <a class="btn btn-primary" href="blood-request.html" style="margin-top:16px;">Request Blood</a>
@@ -153,7 +153,7 @@
   <div class="modal" style="max-width:520px;">
     <div class="modal-header">
       <h2 class="modal-title" id="details-modal-title">Request Details</h2>
-      <button class="modal-close" onclick="closeDetailsModal()" aria-label="Close">×</button>
+      <button class="modal-close" onclick="closeDetailsModal()" aria-label="Close"><i data-lucide="x"></i></button>
     </div>
     <div class="modal-body" id="details-modal-body"></div>
     <div class="modal-footer">
@@ -167,7 +167,7 @@
   <div class="modal">
     <div class="modal-header">
       <h2 class="modal-title" id="cancel-modal-title">Cancel Request</h2>
-      <button class="modal-close" onclick="closeCancelModal()" aria-label="Close">×</button>
+      <button class="modal-close" onclick="closeCancelModal()" aria-label="Close"><i data-lucide="x"></i></button>
     </div>
     <div class="modal-body">
       Are you sure you want to cancel this blood request? This action cannot be undone.
@@ -180,6 +180,7 @@
 </div>
 
 <div id="toast-container" aria-live="polite"></div>
+<script src="js/lucide.min.js"></script>
 <script src="js/api.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/requester.js"></script>

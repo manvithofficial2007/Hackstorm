@@ -83,7 +83,7 @@
 <nav class="navbar">
   <div class="container navbar-inner">
     <a class="navbar-brand" href="index.html">
-      <span class="brand-icon" aria-hidden="true">🩸</span>
+      <span class="brand-icon" aria-hidden="true"><i data-lucide="droplet"></i></span>
       Blood Bridge
     </a>
     <ul class="navbar-nav">
@@ -108,7 +108,7 @@
 
     <div class="form-card registration-card">
       <a class="auth-logo" href="index.html">
-        <span class="brand-icon" aria-hidden="true">🩸</span>
+        <span class="brand-icon" aria-hidden="true"><i data-lucide="droplet"></i></span>
         Blood Bridge
       </a>
 
@@ -119,10 +119,10 @@
 
       <div class="role-toggle" role="group" aria-label="Select registration type">
         <a class="role-toggle-btn" href="register.html">
-          🩺 Requester <span style="font-weight:400; font-size:12px;">(Need Blood)</span>
+          <i data-lucide="stethoscope"></i> Requester <span style="font-weight:400; font-size:12px;">(Need Blood)</span>
         </a>
         <a class="role-toggle-btn active" href="donor-register.html" aria-current="page">
-          🫀 Donor <span style="font-weight:400; font-size:12px;">(Give Blood)</span>
+          <i data-lucide="heart-pulse"></i> Donor <span style="font-weight:400; font-size:12px;">(Give Blood)</span>
         </a>
       </div>
 
@@ -228,7 +228,7 @@
             <label for="dr-password">Password <span class="required">*</span></label>
             <div class="input-group">
               <input class="form-control" type="password" id="dr-password" placeholder="Minimum 8 characters" autocomplete="new-password" required />
-              <span class="input-group-icon" id="toggle-dr-password" role="button" aria-label="Show/hide password" tabindex="0">👁</span>
+              <span class="input-group-icon" id="toggle-dr-password" role="button" aria-label="Show/hide password" tabindex="0"><i data-lucide="eye" aria-hidden="true"></i></span>
             </div>
             <span class="field-error" id="dr-password-error"></span>
             <span class="field-hint">At least 8 characters.</span>
@@ -237,7 +237,7 @@
             <label for="dr-confirm-password">Confirm password <span class="required">*</span></label>
             <div class="input-group">
               <input class="form-control" type="password" id="dr-confirm-password" placeholder="Repeat your password" autocomplete="new-password" required />
-              <span class="input-group-icon" id="toggle-dr-confirm-password" role="button" aria-label="Show/hide password" tabindex="0">👁</span>
+              <span class="input-group-icon" id="toggle-dr-confirm-password" role="button" aria-label="Show/hide password" tabindex="0"><i data-lucide="eye" aria-hidden="true"></i></span>
             </div>
             <span class="field-error" id="dr-confirm-password-error"></span>
           </div>
@@ -317,7 +317,7 @@
           <input class="form-control" type="date" id="dr-last-donation" />
           <span class="field-error" id="dr-last-donation-error"></span>
           <div class="eligibility-banner" id="eligibility-warning">
-            <span>⚠️</span>
+            <span><i data-lucide="triangle-alert" aria-hidden="true"></i></span>
             <span><strong>Reminder:</strong> Wait at least 90 days after whole-blood donation and confirm eligibility with medical staff.</span>
           </div>
         </div>
@@ -390,6 +390,7 @@
 </div>
 
 <div id="toast-container" aria-live="polite"></div>
+<script src="js/lucide.min.js"></script>
 <script src="js/api.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/donor.js"></script>

@@ -60,7 +60,7 @@
 <nav class="navbar">
   <div class="container navbar-inner">
     <a class="navbar-brand" href="index.html">
-      <span class="brand-icon" aria-hidden="true">🩸</span>
+      <span class="brand-icon" aria-hidden="true"><i data-lucide="droplet"></i></span>
       Blood Bridge
     </a>
     <ul class="navbar-nav">
@@ -131,7 +131,7 @@
     <div class="results-grid" id="bb-results"></div>
 
     <div id="bb-empty" class="empty-state" style="display:none;">
-      <div class="empty-icon" aria-hidden="true">🏥</div>
+      <div class="empty-icon" aria-hidden="true"><i data-lucide="hospital"></i></div>
       <h3>No blood banks found</h3>
       <p>Try a different city or blood group, or <a href="blood-request.html">submit a request</a> to notify donors.</p>
     </div>
@@ -143,8 +143,8 @@
 <div class="modal-overlay" id="notify-modal" role="dialog" aria-modal="true" aria-labelledby="notify-modal-title">
   <div class="modal">
     <div class="modal-header">
-      <h2 class="modal-title" id="notify-modal-title">⚠️ Insufficient Blood Stock</h2>
-      <button class="modal-close" onclick="closeNotifyModal()" aria-label="Close">×</button>
+      <h2 class="modal-title" id="notify-modal-title"><i data-lucide="triangle-alert"></i> Insufficient Blood Stock</h2>
+      <button class="modal-close" onclick="closeNotifyModal()" aria-label="Close"><i data-lucide="x"></i></button>
     </div>
     <div class="modal-body">
       Blood is not available in sufficient quantity in registered blood banks in your location.
@@ -158,6 +158,7 @@
 </div>
 
 <div id="toast-container" aria-live="polite"></div>
+<script src="js/lucide.min.js"></script>
 <script src="js/api.js"></script>
 <script src="js/auth.js"></script>
 <script>
@@ -252,7 +253,7 @@
       <div class="bb-card">
         <div>
           <div class="bb-name">${escHtml(bank.name)}</div>
-          <div class="bb-address">📍 ${escHtml(bank.address)}${bank.city ? ', ' + escHtml(bank.city) : ''}</div>
+          <div class="bb-address"><i data-lucide="map-pin"></i> ${escHtml(bank.address)}${bank.city ? ', ' + escHtml(bank.city) : ''}</div>
           <div class="bb-stock-list" aria-label="Blood stock by group">${stockItems}</div>
           <div class="bb-meta bb-contact">
             <span class="bb-meta-item"><strong>Contact:</strong> ${escHtml(bank.contact)}</span>
@@ -260,7 +261,7 @@
         </div>
         <div class="bb-actions">
           <a class="btn btn-primary btn-sm" href="tel:${escHtml(bank.contact)}" aria-label="Call ${escHtml(bank.name)}">
-            📞 Call
+            <i data-lucide="phone"></i> Call
           </a>
           ${updated ? `<span class="bb-updated">Updated: ${escHtml(updated)}</span>` : ''}
         </div>

@@ -137,6 +137,10 @@ textarea.form-control {
   padding: 2px;
 }
 .input-group-icon:hover { color: var(--color-text); }
+.input-group-icon [data-lucide] {
+  width: 18px;
+  height: 18px;
+}
 
 /* ── Checkbox & radio ─────────────────────────────────────── */
 .form-check {

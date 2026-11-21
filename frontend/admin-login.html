@@ -16,7 +16,7 @@
 
   <div class="auth-card">
     <a class="auth-logo" href="index.html">
-      <span class="brand-icon" aria-hidden="true">🩸</span>
+      <span class="brand-icon" aria-hidden="true"><i data-lucide="droplet"></i></span>
       Blood Bridge
     </a>
 
@@ -40,7 +40,7 @@
         <label for="admin-password">Password <span class="required">*</span></label>
         <div class="input-group">
           <input class="form-control" type="password" id="admin-password" placeholder="Admin password" autocomplete="current-password" required />
-          <span class="input-group-icon" id="toggle-admin-pwd" role="button" aria-label="Toggle password visibility" tabindex="0">👁</span>
+          <span class="input-group-icon" id="toggle-admin-pwd" role="button" aria-label="Toggle password visibility" tabindex="0"><i data-lucide="eye" aria-hidden="true"></i></span>
         </div>
         <span class="field-error" id="admin-password-error"></span>
       </div>
@@ -61,6 +61,7 @@
 </div>
 
 <div id="toast-container" aria-live="polite"></div>
+<script src="js/lucide.min.js"></script>
 <script src="js/api.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/admin.js"></script>

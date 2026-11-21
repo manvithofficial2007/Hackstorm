@@ -76,7 +76,7 @@
   <div class="auth-card" style="max-width:500px;">
 
     <a class="auth-logo" href="index.html">
-      <span class="brand-icon" aria-hidden="true">🩸</span>
+      <span class="brand-icon" aria-hidden="true"><i data-lucide="droplet"></i></span>
       Blood Bridge
     </a>
 
@@ -86,10 +86,10 @@
     <!-- Role toggle -->
     <div class="role-toggle" role="group" aria-label="Select registration type">
       <button type="button" class="role-toggle-btn active" id="btn-requester" onclick="switchRole('requester')">
-        🩺 Requester <span style="font-weight:400; font-size:12px;">(Need Blood)</span>
+        <i data-lucide="stethoscope" aria-hidden="true"></i> Requester <span style="font-weight:400; font-size:12px;">(Need Blood)</span>
       </button>
       <button type="button" class="role-toggle-btn" id="btn-donor" onclick="switchRole('donor')">
-        🫀 Donor <span style="font-weight:400; font-size:12px;">(Give Blood)</span>
+        <i data-lucide="heart-pulse" aria-hidden="true"></i> Donor <span style="font-weight:400; font-size:12px;">(Give Blood)</span>
       </button>
     </div>
 
@@ -189,7 +189,7 @@
             <input class="form-control" type="date" id="reg-last-donation" />
             <span class="field-error" id="reg-last-donation-error"></span>
             <div class="eligibility-banner" id="reg-eligibility-warning">
-              <span>⚠️</span>
+              <span><i data-lucide="triangle-alert" aria-hidden="true"></i></span>
               <span><strong>Reminder:</strong> The recommended interval between whole-blood donations is at least 90 days (3 months). Please confirm your eligibility with medical staff.</span>
             </div>
           </div>
@@ -229,7 +229,7 @@
         <label for="reg-password">Password <span class="required">*</span></label>
         <div class="input-group">
           <input class="form-control" type="password" id="reg-password" placeholder="Minimum 8 characters" autocomplete="new-password" required />
-          <span class="input-group-icon" id="toggle-reg-pwd" role="button" aria-label="Show/hide password" tabindex="0">👁</span>
+          <span class="input-group-icon" id="toggle-reg-pwd" role="button" aria-label="Show/hide password" tabindex="0"><i data-lucide="eye" aria-hidden="true"></i></span>
         </div>
         <span class="field-error" id="reg-password-error"></span>
         <span class="field-hint">At least 8 characters. Use a mix of letters and numbers.</span>
@@ -239,7 +239,7 @@
         <label for="reg-confirm">Confirm password <span class="required">*</span></label>
         <div class="input-group">
           <input class="form-control" type="password" id="reg-confirm" placeholder="Repeat your password" autocomplete="new-password" required />
-          <span class="input-group-icon" id="toggle-reg-confirm" role="button" aria-label="Show/hide password" tabindex="0">👁</span>
+          <span class="input-group-icon" id="toggle-reg-confirm" role="button" aria-label="Show/hide password" tabindex="0"><i data-lucide="eye" aria-hidden="true"></i></span>
         </div>
         <span class="field-error" id="reg-confirm-error"></span>
       </div>
@@ -284,7 +284,7 @@
 <div class="modal-overlay" id="success-modal" role="dialog" aria-modal="true" aria-labelledby="success-modal-title">
   <div class="modal">
     <div class="modal-header">
-      <h2 class="modal-title" id="success-modal-title">🎉 Donor Registration Successful!</h2>
+      <h2 class="modal-title" id="success-modal-title"><i data-lucide="circle-check"></i> Donor Registration Successful</h2>
     </div>
     <div class="modal-body">
       Thank you for registering as a blood donor on Blood Bridge. Your profile has been created.
@@ -298,6 +298,7 @@
 </div>
 
 <div id="toast-container" aria-live="polite"></div>
+<script src="js/lucide.min.js"></script>
 <script src="js/api.js"></script>
 <script src="js/auth.js"></script>
 <script>

@@ -247,6 +247,25 @@ h1, h2, h3, h4, h5, h6 {
   color: #fff;
   font-size: 17px;
 }
+[data-lucide] {
+  width: 1em;
+  height: 1em;
+  stroke-width: 2;
+  vertical-align: -0.125em;
+  flex-shrink: 0;
+}
+.btn [data-lucide],
+.btn svg,
+.modal-close [data-lucide],
+.modal-close svg {
+  width:18px;
+  height:18px;
+  stroke-width:2;
+}
+.brand-icon [data-lucide] {
+  width: 18px;
+  height: 18px;
+}
 
 .navbar-nav {
   display: flex;

@@ -563,10 +563,10 @@ function renderIncomingCard(req) {
         </div>
       </div>
       <div class="request-card-body">
-        <div class="request-info-row">🏥 <strong>${escHtml(req.hospital)}</strong></div>
-        <div class="request-info-row">📍 ${escHtml(req.city || '—')}</div>
-        <div class="request-info-row">🩸 Units needed: <strong>${escHtml(req.units)}</strong></div>
-        <div class="request-info-row">✅ Matched: <strong>${escHtml(req.matched_units || 0)} / ${escHtml(req.units)}</strong> · ${escHtml(req.remaining_units ?? req.units)} remaining</div>
+        <div class="request-info-row"><i data-lucide="hospital"></i> <strong>${escHtml(req.hospital)}</strong></div>
+        <div class="request-info-row"><i data-lucide="map-pin"></i> ${escHtml(req.city || '—')}</div>
+        <div class="request-info-row"><i data-lucide="droplet"></i> Units needed: <strong>${escHtml(req.units)}</strong></div>
+        <div class="request-info-row"><i data-lucide="circle-check"></i> Matched: <strong>${escHtml(req.matched_units || 0)} / ${escHtml(req.units)}</strong> · ${escHtml(req.remaining_units ?? req.units)} remaining</div>
         <div class="request-info-row">Urgency: <strong>${escHtml(req.urgency)}</strong></div>
       </div>
       <div class="request-card-footer">

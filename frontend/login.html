@@ -17,7 +17,7 @@
   <div class="auth-card">
 
     <a class="auth-logo" href="index.html">
-      <span class="brand-icon" aria-hidden="true">🩸</span>
+      <span class="brand-icon" aria-hidden="true"><i data-lucide="droplet"></i></span>
       Blood Bridge
     </a>
 
@@ -33,8 +33,8 @@
       <div class="form-group">
         <label for="login-role">Login as <span class="required">*</span></label>
         <select class="form-control" id="login-role" name="role" required>
-          <option value="requester">🩺 Requester (Need Blood)</option>
-          <option value="donor">🫀 Donor (Give Blood)</option>
+          <option value="requester">Requester (Need Blood)</option>
+          <option value="donor">Donor (Give Blood)</option>
         </select>
         <span class="field-hint" style="font-size:12px; color:var(--color-text-muted);">
           If your account has both roles, choose which dashboard to open.
@@ -67,7 +67,7 @@
             autocomplete="current-password"
             required
           />
-          <span class="input-group-icon" id="toggle-login-pwd" role="button" aria-label="Show/hide password" tabindex="0">👁</span>
+          <span class="input-group-icon" id="toggle-login-pwd" role="button" aria-label="Show/hide password" tabindex="0"><i data-lucide="eye" aria-hidden="true"></i></span>
         </div>
         <span class="field-error" id="login-password-error"></span>
       </div>
@@ -93,6 +93,7 @@
 </div>
 
 <div id="toast-container" aria-live="polite"></div>
+<script src="js/lucide.min.js"></script>
 <script src="js/api.js"></script>
 <script src="js/auth.js"></script>
 </body>

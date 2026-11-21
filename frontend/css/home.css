@@ -30,12 +30,15 @@
 
 /* ── Scroll-reveal ────────────────────────────────────────── */
 .bb-reveal {
-  opacity: 0;
-  transform: translateY(28px);
+  opacity: 1;
+  transform: none;
   transition: opacity 0.55s ease, transform 0.55s ease;
   transition-delay: var(--reveal-delay, 0s);
 }
-.bb-revealed { opacity: 1; transform: none; }
+.bb-reveal-ready .bb-reveal.bb-revealed {
+  opacity: 1;
+  transform: none;
+}
 
 /* ── Hero Section ─────────────────────────────────────────── */
 .bb-hero {

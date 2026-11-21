@@ -16,12 +16,12 @@
   <nav class="navbar">
     <div class="container navbar-inner">
       <a class="navbar-brand" href="medical-officer-dashboard.html">
-        <span class="brand-icon" aria-hidden="true">🩸</span>
+        <span class="brand-icon" aria-hidden="true"><i data-lucide="droplet"></i></span>
         BloodBridge <span class="medical-officer-badge">Medical Officer</span>
       </a>
       <div class="navbar-actions">
         <span id="medical-officer-name" style="font-size:14px; color:var(--color-text-muted);">Verification Portal</span>
-        <button class="btn btn-ghost btn-sm" onclick="logout('medical-officer-login.html')">Log Out</button>
+        <button class="btn btn-ghost btn-sm" onclick="logout('medical-officer-login.html')"><i data-lucide="log-out"></i> Log Out</button>
       </div>
     </div>
   </nav>
@@ -31,11 +31,11 @@
       <nav class="sidebar-nav">
         <span class="sidebar-section-label">Verification</span>
         <a class="sidebar-link active" href="#overview">
-          <span class="link-icon">📊</span><span class="link-text">Overview</span>
+          <span class="link-icon"><i data-lucide="layout-dashboard"></i></span><span class="link-text">Overview</span>
         </a>
         <div class="sidebar-divider"></div>
         <a class="sidebar-link" href="#" onclick="logout('medical-officer-login.html');return false;">
-          <span class="link-icon">🚪</span><span class="link-text">Log Out</span>
+          <span class="link-icon"><i data-lucide="log-out"></i></span><span class="link-text">Log Out</span>
         </a>
       </nav>
     </aside>
@@ -47,27 +47,27 @@
             <h1 class="dash-title">Medical Officer Dashboard</h1>
             <p class="dash-subtitle" id="medical-officer-date"></p>
           </div>
-          <button class="btn btn-outline" onclick="loadMedicalOfficerDashboard()">Refresh</button>
+          <button class="btn btn-outline" onclick="loadMedicalOfficerDashboard()"><i data-lucide="refresh-cw"></i> Refresh</button>
         </div>
         <div class="stat-cards">
           <div class="stat-card primary">
-            <div class="stat-card-icon">📄</div><div class="stat-card-label">Total Applications</div>
+            <div class="stat-card-icon"><i data-lucide="file-text"></i></div><div class="stat-card-label">Total Applications</div>
             <div class="stat-card-value" id="medical-stat-total">—</div>
           </div>
           <div class="stat-card warning">
-            <div class="stat-card-icon">⏳</div><div class="stat-card-label">Pending Review</div>
+            <div class="stat-card-icon"><i data-lucide="hourglass"></i></div><div class="stat-card-label">Pending Review</div>
             <div class="stat-card-value" id="medical-stat-pending">—</div>
           </div>
           <div class="stat-card success">
-            <div class="stat-card-icon">✓</div><div class="stat-card-label">Accepted</div>
+            <div class="stat-card-icon"><i data-lucide="circle-check"></i></div><div class="stat-card-label">Accepted</div>
             <div class="stat-card-value" id="medical-stat-accepted">—</div>
           </div>
           <div class="stat-card info">
-            <div class="stat-card-icon">↺</div><div class="stat-card-label">Defective</div>
+            <div class="stat-card-icon"><i data-lucide="refresh-cw"></i></div><div class="stat-card-label">Defective</div>
             <div class="stat-card-value" id="medical-stat-defective">—</div>
           </div>
           <div class="stat-card warning">
-            <div class="stat-card-icon">×</div><div class="stat-card-label">Rejected</div>
+            <div class="stat-card-icon"><i data-lucide="x"></i></div><div class="stat-card-label">Rejected</div>
             <div class="stat-card-value" id="medical-stat-rejected">—</div>
           </div>
         </div>
@@ -114,7 +114,7 @@
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title" id="medical-application-modal-title">Donor application</h2>
-        <button class="modal-close" onclick="closeMedicalApplication()" aria-label="Close">×</button>
+        <button class="modal-close" onclick="closeMedicalApplication()" aria-label="Close"><i data-lucide="x"></i></button>
       </div>
       <div class="modal-body medical-review-body">
         <div id="medical-application-loading" style="text-align:center; padding:20px;">Loading application…</div>
@@ -148,7 +148,7 @@
     <div class="modal medical-document-preview-modal">
       <div class="modal-header">
         <h2 class="modal-title" id="medical-document-preview-title">Document preview</h2>
-        <button class="modal-close" onclick="closeMedicalDocumentPreview()" aria-label="Close preview">×</button>
+        <button class="modal-close" onclick="closeMedicalDocumentPreview()" aria-label="Close preview"><i data-lucide="x"></i></button>
       </div>
       <div class="modal-body">
         <div id="medical-document-preview" class="medical-document-preview" aria-live="polite"></div>
@@ -160,6 +160,7 @@
   </div>
 
   <div id="toast-container" aria-live="polite"></div>
+  <script src="js/lucide.min.js"></script>
   <script src="js/api.js"></script>
   <script src="js/auth.js"></script>
   <script src="js/medical-officer.js"></script>

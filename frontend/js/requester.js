@@ -308,11 +308,11 @@ function renderBankCards(banks) {
       <div style="display:flex; align-items:center; justify-content:space-between; padding:14px 20px; border-bottom:1px solid var(--color-border-light); flex-wrap:wrap; gap:12px;">
         <div>
           <div style="font-size:14px; font-weight:700;">${escHtml(bank.name)}</div>
-          <div style="font-size:12px; color:var(--color-text-muted); margin-top:2px;">📍 ${escHtml(bank.address)} · 📞 ${escHtml(bank.contact)}</div>
+          <div style="font-size:12px; color:var(--color-text-muted); margin-top:2px;"><i data-lucide="map-pin"></i> ${escHtml(bank.address)} · <i data-lucide="phone"></i> ${escHtml(bank.contact)}</div>
         </div>
         <div style="display:flex; gap:10px; align-items:center;">
           <span style="padding:3px 10px; border-radius:20px; font-size:12px; font-weight:700;" class="${unitsCls} bb-units-badge">${unitsLbl}</span>
-          <a class="btn btn-primary btn-sm" href="tel:${escHtml(bank.contact)}">📞 Call</a>
+          <a class="btn btn-primary btn-sm" href="tel:${escHtml(bank.contact)}"><i data-lucide="phone"></i> Call</a>
         </div>
       </div>`;
   }).join('');

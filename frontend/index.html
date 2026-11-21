@@ -279,12 +279,13 @@
 <!-- ══════════════════ FOOTER ══════════════════ -->
 <footer class="bb-footer" role="contentinfo">
   <div class="container bb-footer-inner">
-    <span class="bb-footer-copy">© 2026 BloodBridge | Connecting Lives ❤️</span>
+    <span class="bb-footer-copy">© 2026 BloodBridge | Connecting Lives <i data-lucide="heart" aria-hidden="true"></i></span>
     <a href="medical-officer-login.html" style="font-size:12px; color:inherit;">Medical Officer Login</a>
   </div>
 </footer>
 
 <div id="toast-container" aria-live="polite"></div>
+<script src="js/lucide.min.js"></script>
 <script src="js/api.js"></script>
 <script src="js/auth.js"></script>
 <script>
@@ -300,15 +301,7 @@ if (hamburger && navOverlay) {
 
 /* ── Scroll-reveal ─────────────────────── */
 const revealEls = document.querySelectorAll('.bb-reveal');
-const revealObs = new IntersectionObserver((entries) => {
-  entries.forEach(e => {
-    if (e.isIntersecting) {
-      e.target.classList.add('bb-revealed');
-      revealObs.unobserve(e.target);
-    }
-  });
-}, { threshold: 0.15 });
-revealEls.forEach(el => revealObs.observe(el));
+revealEls.forEach(el => el.classList.add('bb-revealed'));
 
 /* ── Ripple effect on buttons ──────────── */
 document.querySelectorAll('.bb-ripple').forEach(btn => {

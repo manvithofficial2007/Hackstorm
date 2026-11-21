@@ -48,7 +48,6 @@ class DonorVerificationTests(unittest.TestCase):
         statement = str(connection.execute.call_args.args[0])
         self.assertIn("ALTER TABLE donor_details", statement)
         self.assertIn("identity_document_type", statement)
-        self.assertIn("IF NOT EXISTS", statement)
 
     def test_application_document_uploads_are_private_and_validated(self):
         with tempfile.TemporaryDirectory() as upload_dir:

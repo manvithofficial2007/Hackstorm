@@ -332,7 +332,7 @@ def ensure_missing_columns(table_name, column_definitions):
         with db.engine.begin() as connection:
             connection.execute(
                 text(
-                    f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS "
+                    f"ALTER TABLE {table_name} ADD COLUMN "
                     f"{column_name} {definition}"
                 )
             )
@@ -382,9 +382,16 @@ def database_startup_check():
     ensure_missing_columns(
         "donor_details",
         {
+            "date_of_birth": "DATE NULL",
+            "verification_status": "VARCHAR(20) NOT NULL DEFAULT 'pending'",
+            "verification_remarks": "TEXT NULL",
+            "health_questionnaire": "JSON NULL",
             "identity_document_type": "VARCHAR(32) NULL",
+            "identity_document_path": "VARCHAR(255) NULL",
+            "medical_certificate_path": "VARCHAR(255) NULL",
             "donor_consent_version": "VARCHAR(32) NULL",
             "donor_consent_at": "DATETIME NULL",
+            "application_submitted_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP",
         },
     )
     ensure_missing_columns(

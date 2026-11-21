@@ -56,19 +56,19 @@
 <nav class="navbar">
   <div class="container navbar-inner">
     <div class="navbar-brand">
-      <span class="brand-icon" aria-hidden="true">🩸</span>
+      <span class="brand-icon" aria-hidden="true"><i data-lucide="droplet"></i></span>
       Blood Bridge <span class="admin-badge">Admin</span>
     </div>
     <div class="navbar-actions">
       <span style="font-size:14px; color:var(--color-text-muted);">Admin Panel</span>
-      <button class="btn btn-ghost btn-sm btn-logout" onclick="logout('index.html')">Log Out</button>
+      <button class="btn btn-ghost btn-sm btn-logout" onclick="logout('index.html')"><i data-lucide="log-out"></i> Log Out</button>
     </div>
     <button class="hamburger" id="hamburger" aria-label="Open menu"><span></span><span></span><span></span></button>
   </div>
 </nav>
 <div class="nav-overlay" id="nav-overlay">
   <div class="navbar-actions">
-    <button class="btn btn-ghost btn-logout" onclick="logout('index.html')">Log Out</button>
+    <button class="btn btn-ghost btn-logout" onclick="logout('index.html')"><i data-lucide="log-out"></i> Log Out</button>
   </div>
 </div>
 
@@ -80,31 +80,31 @@
     <nav class="sidebar-nav">
       <span class="sidebar-section-label">Overview</span>
       <a class="sidebar-link active" href="#" data-tab="overview">
-        <span class="link-icon">📊</span>
+        <span class="link-icon"><i data-lucide="layout-dashboard"></i></span>
         <span class="link-text">Dashboard</span>
       </a>
 
       <span class="sidebar-section-label">Management</span>
       <a class="sidebar-link" href="#" data-tab="donors">
-        <span class="link-icon">🫀</span>
+        <span class="link-icon"><i data-lucide="heart-pulse"></i></span>
         <span class="link-text">Donors</span>
       </a>
       <a class="sidebar-link" href="#" data-tab="requesters">
-        <span class="link-icon">👥</span>
+        <span class="link-icon"><i data-lucide="users-round"></i></span>
         <span class="link-text">Requesters</span>
       </a>
       <a class="sidebar-link" href="#" data-tab="requests">
-        <span class="link-icon">📋</span>
+        <span class="link-icon"><i data-lucide="clipboard-list"></i></span>
         <span class="link-text">Blood Requests</span>
       </a>
       <a class="sidebar-link" href="#" data-tab="bloodbanks">
-        <span class="link-icon">🏥</span>
+        <span class="link-icon"><i data-lucide="hospital"></i></span>
         <span class="link-text">Blood Banks</span>
       </a>
 
       <div class="sidebar-divider"></div>
       <a class="sidebar-link" href="#" onclick="logout('index.html');return false;">
-        <span class="link-icon">🚪</span>
+        <span class="link-icon"><i data-lucide="log-out"></i></span>
         <span class="link-text">Log Out</span>
       </a>
     </nav>
@@ -124,27 +124,27 @@
 
       <div class="stat-cards">
         <div class="stat-card primary">
-          <div class="stat-card-icon">🫀</div>
+          <div class="stat-card-icon"><i data-lucide="heart-pulse"></i></div>
           <div class="stat-card-label">Registered Donors</div>
           <div class="stat-card-value" id="adm-stat-donors">—</div>
         </div>
         <div class="stat-card info">
-          <div class="stat-card-icon">👥</div>
+          <div class="stat-card-icon"><i data-lucide="users-round"></i></div>
           <div class="stat-card-label">Requesters</div>
           <div class="stat-card-value" id="adm-stat-requesters">—</div>
         </div>
         <div class="stat-card warning">
-          <div class="stat-card-icon">📋</div>
+          <div class="stat-card-icon"><i data-lucide="clipboard-list"></i></div>
           <div class="stat-card-label">Total Requests</div>
           <div class="stat-card-value" id="adm-stat-requests">—</div>
         </div>
         <div class="stat-card success">
-          <div class="stat-card-icon">⏳</div>
+          <div class="stat-card-icon"><i data-lucide="hourglass"></i></div>
           <div class="stat-card-label">Pending Requests</div>
           <div class="stat-card-value" id="adm-stat-pending">—</div>
         </div>
         <div class="stat-card info">
-          <div class="stat-card-icon">🏥</div>
+          <div class="stat-card-icon"><i data-lucide="hospital"></i></div>
           <div class="stat-card-label">Blood Banks</div>
           <div class="stat-card-value" id="adm-stat-banks">—</div>
         </div>
@@ -301,7 +301,7 @@
   <div class="modal" style="max-width:560px; max-height:90vh; overflow-y:auto;">
     <div class="modal-header">
       <h2 class="modal-title" id="bank-modal-title">Add Blood Bank</h2>
-      <button class="modal-close" onclick="closeBankModal()" aria-label="Close">×</button>
+      <button class="modal-close" onclick="closeBankModal()" aria-label="Close"><i data-lucide="x"></i></button>
     </div>
     <div class="modal-body" style="padding-bottom:0;">
 
@@ -361,8 +361,8 @@
 <div class="modal-overlay" id="cred-modal" role="dialog" aria-modal="true" aria-labelledby="cred-modal-title">
   <div class="modal" style="max-width:460px;">
     <div class="modal-header">
-      <h2 class="modal-title" id="cred-modal-title">✅ Blood Bank Created</h2>
-      <button class="modal-close" onclick="closeCredModal()" aria-label="Close">×</button>
+      <h2 class="modal-title" id="cred-modal-title"><i data-lucide="circle-check"></i> Blood Bank Created</h2>
+      <button class="modal-close" onclick="closeCredModal()" aria-label="Close"><i data-lucide="x"></i></button>
     </div>
     <div class="modal-body">
       <p style="margin-bottom:16px; font-size:14px;">Blood bank registered successfully. Share these login credentials with the blood bank staff.</p>
@@ -384,16 +384,17 @@
           <a href="blood-bank-login.html" style="font-size:13px;">blood-bank-login.html</a>
         </div>
       </div>
-      <p style="margin-top:12px; font-size:12px; color:var(--color-text-muted);">⚠️ Copy and store these credentials now. The password will not be shown again.</p>
+      <p style="margin-top:12px; font-size:12px; color:var(--color-text-muted);"><i data-lucide="triangle-alert"></i> Copy and store these credentials now. The password will not be shown again.</p>
     </div>
     <div class="modal-footer">
-      <button class="btn btn-primary" onclick="copyCredentials()">📋 Copy Credentials</button>
+      <button class="btn btn-primary" onclick="copyCredentials()"><i data-lucide="clipboard"></i> Copy Credentials</button>
       <button class="btn btn-ghost" onclick="closeCredModal()">Close</button>
     </div>
   </div>
 </div>
 
 <div id="toast-container" aria-live="polite"></div>
+<script src="js/lucide.min.js"></script>
 <script src="js/api.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/admin.js"></script>

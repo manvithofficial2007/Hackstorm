@@ -40,13 +40,13 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>🩸 Blood Bridge — Project Status Audit</h1>
+  <h1><i data-lucide="droplet"></i> Blood Bridge — Project Status Audit</h1>
   <p class="sub">Snapshot as of 13 Nov 2026 · DEMO_MODE = false · Flask backend required</p>
 
   <div class="summary">
-    <div class="s-box ok"><span class="n">12</span><span class="l">✅ Complete</span></div>
-    <div class="s-box part"><span class="n">7</span><span class="l">⚠️ Partial</span></div>
-    <div class="s-box no"><span class="n">6</span><span class="l">❌ Not Built</span></div>
+    <div class="s-box ok"><span class="n">12</span><span class="l"><i data-lucide="circle-check"></i> Complete</span></div>
+    <div class="s-box part"><span class="n">7</span><span class="l"><i data-lucide="triangle-alert"></i> Partial</span></div>
+    <div class="s-box no"><span class="n">6</span><span class="l"><i data-lucide="circle-x"></i> Not Built</span></div>
   </div>
 
   <div class="legend">
@@ -87,7 +87,7 @@
   </div>
 
   
-  <h2>🫀 Donor</h2>
+  <h2><i data-lucide="heart-pulse"></i> Donor</h2>
   <div class="section">
     <div class="item ok"><div class="dot ok"></div><div>
       <div class="label">Donor registration form (donor-register.html) <span class="tag fe">FE</span></div>
@@ -103,11 +103,11 @@
     </div></div>
     <div class="item part"><div class="dot part"></div><div>
       <div class="label">Donation history tab <span class="tag fe">FE</span></div>
-      <div class="note">⚠️ Currently re-uses GET /blood-requests/mine and filters accepted. Needs a dedicated donor donations endpoint on the backend.</div>
+      <div class="note"><i data-lucide="triangle-alert"></i> Currently re-uses GET /blood-requests/mine and filters accepted. Needs a dedicated donor donations endpoint on the backend.</div>
     </div></div>
     <div class="item part"><div class="dot part"></div><div>
       <div class="label">Flask donor routes <span class="tag be">BE</span></div>
-      <div class="note">⚠️ /donors/register requires user to already exist (register first, then register as donor separately). Should be combined into one step or handled at register time.</div>
+      <div class="note"><i data-lucide="triangle-alert"></i> /donors/register requires user to already exist (register first, then register as donor separately). Should be combined into one step or handled at register time.</div>
     </div></div>
   </div>
 
@@ -124,12 +124,12 @@
     </div></div>
     <div class="item part"><div class="dot part"></div><div>
       <div class="label">View Request Details modal <span class="tag fe">FE</span></div>
-      <div class="note">⚠️ Shows local data only — city field missing from BloodRequest.to_dict() on the backend.</div>
+      <div class="note"><i data-lucide="triangle-alert"></i> Shows local data only — city field missing from BloodRequest.to_dict() on the backend.</div>
     </div></div>
   </div>
 
   
-  <h2>🏥 Blood Banks</h2>
+  <h2><i data-lucide="hospital"></i> Blood Banks</h2>
   <div class="section">
     <div class="item ok"><div class="dot ok"></div><div>
       <div class="label">Public blood bank search (blood-banks.html) <span class="tag fe">FE</span></div>
@@ -145,11 +145,11 @@
     </div></div>
     <div class="item part"><div class="dot part"></div><div>
       <div class="label">Blood bank linked to its user account <span class="tag be">BE</span></div>
-      <div class="note">⚠️ BloodBank model has no user_id FK. The blood bank staff can log in but the dashboard shows ALL banks, not just theirs. Need to add user_id to BloodBank and filter by it.</div>
+      <div class="note"><i data-lucide="triangle-alert"></i> BloodBank model has no user_id FK. The blood bank staff can log in but the dashboard shows ALL banks, not just theirs. Need to add user_id to BloodBank and filter by it.</div>
     </div></div>
     <div class="item part"><div class="dot part"></div><div>
       <div class="label">Flask blood bank routes <span class="tag be">BE</span></div>
-      <div class="note">⚠️ GET/POST/PUT all work, but city field was added to the HTML form after the original model — need to confirm city column exists in BloodBank model (it does, added in models.py).</div>
+      <div class="note"><i data-lucide="triangle-alert"></i> GET/POST/PUT all work, but city field was added to the HTML form after the original model — need to confirm city column exists in BloodBank model (it does, added in models.py).</div>
     </div></div>
   </div>
 
@@ -169,11 +169,11 @@
     </div></div>
     <div class="item part"><div class="dot part"></div><div>
       <div class="label">Requesters tab <span class="tag fe">FE</span></div>
-      <div class="note">⚠️ Shows empty state placeholder. No backend endpoint or table rendering implemented yet.</div>
+      <div class="note"><i data-lucide="triangle-alert"></i> Shows empty state placeholder. No backend endpoint or table rendering implemented yet.</div>
     </div></div>
     <div class="item no"><div class="dot no"></div><div>
       <div class="label">Donor detail / profile view</div>
-      <div class="note">❌ "View" button shows a toast. No detail modal or page built.</div>
+      <div class="note"><i data-lucide="circle-x"></i> "View" button shows a toast. No detail modal or page built.</div>
     </div></div>
   </div>
 
@@ -190,28 +190,28 @@
     </div></div>
     <div class="item no"><div class="dot no"></div><div>
       <div class="label">Blood bank linked to user (user_id FK on BloodBank)</div>
-      <div class="note">❌ BloodBank model has no user_id. Staff dashboard shows all banks instead of only their own. Fix: add user_id FK + GET /blood-banks/mine endpoint.</div>
+      <div class="note"><i data-lucide="circle-x"></i> BloodBank model has no user_id. Staff dashboard shows all banks instead of only their own. Fix: add user_id FK + GET /blood-banks/mine endpoint.</div>
     </div></div>
     <div class="item no"><div class="dot no"></div><div>
       <div class="label">city field in BloodRequest model</div>
-      <div class="note">❌ BloodRequest model stores pincode but not city. Frontend sends city — it is silently dropped. Fix: add city column to BloodRequest.</div>
+      <div class="note"><i data-lucide="circle-x"></i> BloodRequest model stores pincode but not city. Frontend sends city — it is silently dropped. Fix: add city column to BloodRequest.</div>
     </div></div>
     <div class="item no"><div class="dot no"></div><div>
       <div class="label">Donor donations history endpoint</div>
-      <div class="note">❌ No GET /donors/me/donations. Currently donor history re-uses blood-requests which is wrong.</div>
+      <div class="note"><i data-lucide="circle-x"></i> No GET /donors/me/donations. Currently donor history re-uses blood-requests which is wrong.</div>
     </div></div>
     <div class="item no"><div class="dot no"></div><div>
       <div class="label">Admin — requesters list endpoint</div>
-      <div class="note">❌ No GET /admin/requesters endpoint. Requester tab in admin dashboard is an empty placeholder.</div>
+      <div class="note"><i data-lucide="circle-x"></i> No GET /admin/requesters endpoint. Requester tab in admin dashboard is an empty placeholder.</div>
     </div></div>
     <div class="item no"><div class="dot no"></div><div>
       <div class="label">Admin role guard (middleware)</div>
-      <div class="note">❌ Admin routes check role manually per function. Should be a shared decorator to avoid repetition and security gaps.</div>
+      <div class="note"><i data-lucide="circle-x"></i> Admin routes check role manually per function. Should be a shared decorator to avoid repetition and security gaps.</div>
     </div></div>
   </div>
 
   
-  <h2>🚀 Recommended Next Steps (Priority Order)</h2>
+  <h2><i data-lucide="rocket"></i> Recommended Next Steps (Priority Order)</h2>
   <div class="section">
     <div class="item no"><div class="dot no"></div><div>
       <div class="label">1. Start Flask backend + test health endpoint</div>
@@ -237,5 +237,7 @@
 
   <footer>Made with IBM Bob</footer>
 </div>
+<script src="../../js/lucide.min.js"></script>
+<script>lucide.createIcons();</script>
 </body>
 </html>

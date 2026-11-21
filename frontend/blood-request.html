@@ -16,7 +16,7 @@
 <nav class="navbar">
   <div class="container navbar-inner" style="display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:16px;">
     <a class="navbar-brand" href="index.html" style="justify-self:start;">
-      <span class="brand-icon" aria-hidden="true">🩸</span>
+      <span class="brand-icon" aria-hidden="true"><i data-lucide="droplet"></i></span>
       Blood Bridge
     </a>
     <ul class="navbar-nav" style="justify-self:center; margin:0 auto;">
@@ -132,7 +132,7 @@
         <!-- No stock → prompt to notify donors -->
         <div id="no-stock-section" style="display:none; margin-top:24px; padding-top:24px; border-top:1px solid var(--color-border-light);">
           <div class="alert alert-warning" style="margin-bottom:16px;">
-            ⚠️ No registered blood banks in your city have sufficient stock right now.
+            <i data-lucide="triangle-alert"></i> No registered blood banks in your city have sufficient stock right now.
           </div>
           <p style="font-size:14px; color:var(--color-text-muted); margin-bottom:16px;">
             Would you like to notify matching donors in your area? They will receive an alert and can choose to respond.
@@ -200,7 +200,7 @@
           </div>
 
           <button type="submit" class="btn btn-primary btn-block btn-lg" style="margin-top:8px;" id="notify-btn">
-            🔔 Notify Matching Donors
+            <i data-lucide="bell"></i> Notify Matching Donors
           </button>
         </form>
       </div>
@@ -209,7 +209,7 @@
     <!-- ══ SUCCESS ══ -->
     <div id="step-success" style="display:none;">
       <div class="form-card" style="text-align:center; padding:48px 24px;">
-        <div style="font-size:52px; margin-bottom:16px;">✅</div>
+        <div style="font-size:52px; margin-bottom:16px;"><i data-lucide="circle-check"></i></div>
         <h3 style="font-size:20px; margin-bottom:8px;">Request Submitted!</h3>
         <p id="request-success-message" style="font-size:14px; color:var(--color-text-muted); margin-bottom:24px;">
           You can track this request from your dashboard.
@@ -225,6 +225,7 @@
 </main>
 
 <div id="toast-container" aria-live="polite"></div>
+<script src="js/lucide.min.js"></script>
 <script src="js/api.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/requester.js"></script>

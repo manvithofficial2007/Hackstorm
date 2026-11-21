@@ -16,7 +16,7 @@
 <nav class="navbar">
   <div class="container navbar-inner">
     <a class="navbar-brand" href="index.html">
-      <span class="brand-icon" aria-hidden="true">🩸</span>
+      <span class="brand-icon" aria-hidden="true"><i data-lucide="droplet"></i></span>
       Blood Bridge
     </a>
     <ul class="navbar-nav">
@@ -24,7 +24,7 @@
     </ul>
     <div class="navbar-actions">
       <a class="nav-dashboard-link" href="donor-dashboard.html">Hello, <strong class="nav-user-name" id="nav-user-name">Donor</strong></a>
-      <button class="btn btn-ghost btn-sm btn-logout" onclick="logout('index.html')">Log Out</button>
+      <button class="btn btn-ghost btn-sm btn-logout" onclick="logout('index.html')"><i data-lucide="log-out"></i> Log Out</button>
     </div>
     <button class="hamburger" id="hamburger" aria-label="Open menu"><span></span><span></span><span></span></button>
   </div>
@@ -32,7 +32,7 @@
 <div class="nav-overlay" id="nav-overlay">
   <a class="nav-link" data-auth-hide="true" href="blood-banks.html">Find Blood</a>
   <div class="navbar-actions">
-    <button class="btn btn-ghost btn-logout" onclick="logout('index.html')">Log Out</button>
+    <button class="btn btn-ghost btn-logout" onclick="logout('index.html')"><i data-lucide="log-out"></i> Log Out</button>
   </div>
 </div>
 
@@ -43,20 +43,20 @@
   <aside class="sidebar" aria-label="Donor navigation">
     <nav class="sidebar-nav">
       <a class="sidebar-link active" href="donor-dashboard.html">
-        <span class="link-icon">🏠</span>
+        <span class="link-icon"><i data-lucide="layout-dashboard"></i></span>
         <span class="link-text">Dashboard</span>
       </a>
       <div class="sidebar-divider"></div>
       <a class="sidebar-link" data-role-action="requester" href="register.html?role=requester" style="display:none;">
-        <span class="link-icon">📋</span>
+        <span class="link-icon"><i data-lucide="clipboard-plus"></i></span>
         <span class="link-text">Become a Requester</span>
       </a>
       <a class="sidebar-link" data-role-link="requester" href="requester-dashboard.html" style="display:none;">
-        <span class="link-icon">🩺</span>
+        <span class="link-icon"><i data-lucide="stethoscope"></i></span>
         <span class="link-text">Requester Dashboard</span>
       </a>
       <a class="sidebar-link" href="#" onclick="logout('index.html');return false;">
-        <span class="link-icon">🚪</span>
+        <span class="link-icon"><i data-lucide="log-out"></i></span>
         <span class="link-text">Log Out</span>
       </a>
     </nav>
@@ -129,8 +129,8 @@
     <!-- Incoming requests section -->
     <div class="panel" id="incoming-section">
       <div class="panel-header">
-        <span class="panel-title">🔔 Incoming Blood Requests</span>
-        <button class="btn btn-ghost btn-sm" onclick="loadIncomingRequests()">↻ Refresh</button>
+        <span class="panel-title"><i data-lucide="bell"></i> Incoming Blood Requests</span>
+        <button class="btn btn-ghost btn-sm" onclick="loadIncomingRequests()"><i data-lucide="refresh-cw"></i> Refresh</button>
       </div>
 
       <div id="incoming-loading" style="text-align:center; padding:40px;">
@@ -143,7 +143,7 @@
       </div>
 
       <div id="incoming-empty" class="empty-state" style="display:none;">
-        <div class="empty-icon">🔔</div>
+        <div class="empty-icon"><i data-lucide="bell-ring"></i></div>
         <h3>No incoming requests</h3>
         <p>You'll be notified when a patient matching your blood type needs help.</p>
       </div>
@@ -179,7 +179,7 @@
       </div>
 
       <div id="history-empty" class="empty-state" style="display:none;">
-        <div class="empty-icon">📜</div>
+        <div class="empty-icon"><i data-lucide="scroll-text"></i></div>
         <h3>No donation history yet</h3>
         <p>Your accepted requests and completed donations will appear here.</p>
       </div>
@@ -189,6 +189,7 @@
 </div>
 
 <div id="toast-container" aria-live="polite"></div>
+<script src="js/lucide.min.js"></script>
 <script src="js/api.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/donor.js"></script>

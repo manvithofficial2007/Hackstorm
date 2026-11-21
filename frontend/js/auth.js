@@ -23,8 +23,9 @@ function showToast(message, type = 'success', duration = 3500) {
 
   const toast = document.createElement('div');
   toast.className = `toast ${type}`;
-  const icons = { success: '✓', error: '✕', warning: '⚠' };
-  toast.innerHTML = `<span>${icons[type] || '•'}</span> ${message}`;
+  const icons = { success: 'circle-check', error: 'circle-x', warning: 'triangle-alert' };
+  toast.innerHTML = `<i data-lucide="${icons[type] || 'circle'}" aria-hidden="true"></i><span>${message}</span>`;
+  refreshLucideIcons();
   container.appendChild(toast);
 
   setTimeout(() => {
@@ -141,7 +142,40 @@ function initPasswordToggle(inputId, toggleId) {
   toggle.addEventListener('click', () => {
     const show = input.type === 'password';
     input.type = show ? 'text' : 'password';
-    toggle.textContent = show ? '🙈' : '👁';
+    toggle.innerHTML = `<i data-lucide="${show ? 'eye-off' : 'eye'}" aria-hidden="true"></i>`;
+    refreshLucideIcons();
+  });
+}
+
+function refreshLucideIcons() {
+  if (!window.lucide || typeof window.lucide.createIcons !== 'function') return;
+  try {
+    window.lucide.createIcons({
+      attrs: {
+        'aria-hidden': 'true',
+      },
+    });
+  } catch (error) {
+    console.warn('Lucide icons could not be initialized.', error);
+  }
+}
+
+document.addEventListener('DOMContentLoaded', refreshLucideIcons);
+
+if (window.MutationObserver) {
+  let lucideRefreshQueued = false;
+  const lucideObserver = new MutationObserver(() => {
+    if (lucideRefreshQueued) return;
+    if (!document.querySelector('i[data-lucide]')) return;
+    lucideRefreshQueued = true;
+    window.setTimeout(() => {
+      lucideRefreshQueued = false;
+      refreshLucideIcons();
+    }, 50);
+  });
+  lucideObserver.observe(document.documentElement, {
+    childList: true,
+    subtree: true,
   });
 }
 
@@ -407,6 +441,7 @@ function initHamburger() {
 // ---------------------------------------------------------------------------
 
 document.addEventListener('DOMContentLoaded', () => {
+  refreshLucideIcons();
   updateNavbarAuth();
   initHamburger();
   initPasswordToggle('login-password', 'toggle-login-pwd');

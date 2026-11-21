@@ -16,12 +16,12 @@
 
   <div class="auth-card">
     <a class="auth-logo" href="index.html">
-      <span class="brand-icon" aria-hidden="true">🩸</span>
+      <span class="brand-icon" aria-hidden="true"><i data-lucide="droplet"></i></span>
       Blood Bridge
     </a>
 
     <div style="display:flex; align-items:center; justify-content:center; gap:6px; padding:4px 12px; background:var(--color-info-light); color:var(--color-info); border-radius:20px; font-size:12px; font-weight:700; letter-spacing:.05em; margin:0 auto 20px;">
-      🏥 BLOOD BANK PORTAL
+      <i data-lucide="hospital" aria-hidden="true"></i> BLOOD BANK PORTAL
     </div>
 
     <h1 class="auth-heading">Blood Bank Sign In</h1>
@@ -40,7 +40,7 @@
         <label for="bb-password">Password <span class="required">*</span></label>
         <div class="input-group">
           <input class="form-control" type="password" id="bb-password" placeholder="Your password" autocomplete="current-password" required />
-          <span class="input-group-icon" id="toggle-bb-pwd" role="button" aria-label="Toggle password visibility" tabindex="0">👁</span>
+          <span class="input-group-icon" id="toggle-bb-pwd" role="button" aria-label="Toggle password visibility" tabindex="0"><i data-lucide="eye" aria-hidden="true"></i></span>
         </div>
         <span class="field-error" id="bb-password-error"></span>
       </div>
@@ -59,6 +59,7 @@
 </div>
 
 <div id="toast-container" aria-live="polite"></div>
+<script src="js/lucide.min.js"></script>
 <script src="js/api.js"></script>
 <script src="js/auth.js"></script>
 <script>

@@ -117,19 +117,19 @@
 <nav class="navbar">
   <div class="container navbar-inner">
     <a class="navbar-brand" href="blood-bank-dashboard.html">
-      <span class="brand-icon" aria-hidden="true">🩸</span>
+      <span class="brand-icon" aria-hidden="true"><i data-lucide="droplet"></i></span>
       Blood Bridge <span class="portal-badge">Blood Bank</span>
     </a>
     <div class="navbar-actions">
       <span style="font-size:14px; color:var(--color-text-muted);" id="nav-bank-name">Blood Bank Portal</span>
-      <button class="btn btn-ghost btn-sm btn-logout" onclick="logout('index.html')">Log Out</button>
+      <button class="btn btn-ghost btn-sm btn-logout" onclick="logout('index.html')"><i data-lucide="log-out"></i> Log Out</button>
     </div>
     <button class="hamburger" id="hamburger" aria-label="Open menu"><span></span><span></span><span></span></button>
   </div>
 </nav>
 <div class="nav-overlay" id="nav-overlay">
   <div class="navbar-actions">
-    <button class="btn btn-ghost btn-logout" onclick="logout('index.html')">Log Out</button>
+    <button class="btn btn-ghost btn-logout" onclick="logout('index.html')"><i data-lucide="log-out"></i> Log Out</button>
   </div>
 </div>
 
@@ -141,17 +141,17 @@
     <nav class="sidebar-nav">
       <span class="sidebar-section-label">Overview</span>
       <a class="sidebar-link active" href="#" data-tab="overview">
-        <span class="link-icon">📊</span>
+        <span class="link-icon"><i data-lucide="layout-dashboard"></i></span>
         <span class="link-text">Dashboard</span>
       </a>
 
       <div class="sidebar-divider"></div>
       <a class="sidebar-link" href="blood-banks.html">
-        <span class="link-icon">🌐</span>
+        <span class="link-icon"><i data-lucide="globe"></i></span>
         <span class="link-text">Public View</span>
       </a>
       <a class="sidebar-link" href="#" onclick="logout('index.html');return false;">
-        <span class="link-icon">🚪</span>
+        <span class="link-icon"><i data-lucide="log-out"></i></span>
         <span class="link-text">Log Out</span>
       </a>
     </nav>
@@ -167,7 +167,7 @@
           <h1 class="dash-title">Dashboard Overview</h1>
           <p class="dash-subtitle" id="bb-date"></p>
         </div>
-        <button class="btn btn-primary" onclick="bbSwitchTab('stock')">🩸 Update Stock</button>
+        <button class="btn btn-primary" onclick="bbSwitchTab('stock')"><i data-lucide="droplet"></i> Update Stock</button>
       </div>
 
       <!-- Per blood-group overview cards -->
@@ -192,7 +192,7 @@
           <h1 class="dash-title">Update Blood Stock</h1>
           <p class="dash-subtitle">Update units available for each blood group at your blood bank.</p>
         </div>
-        <button class="btn btn-ghost btn-sm" onclick="loadOwnBankStock()">↻ Refresh Stock</button>
+        <button class="btn btn-ghost btn-sm" onclick="loadOwnBankStock()"><i data-lucide="refresh-cw"></i> Refresh Stock</button>
       </div>
 
       <!-- Stock update form for the logged-in blood bank -->
@@ -213,9 +213,9 @@
 
             <div style="margin-top:24px; display:flex; gap:12px; flex-wrap:wrap;">
               <button class="btn btn-primary" id="save-all-stock-btn" onclick="saveAllStock()">
-                💾 Save All Changes
+                <i data-lucide="save"></i> Save All Changes
               </button>
-              <button class="btn btn-ghost" onclick="loadOwnBankStock()">↺ Reset</button>
+              <button class="btn btn-ghost" onclick="loadOwnBankStock()"><i data-lucide="rotate-ccw"></i> Reset</button>
             </div>
           </div>
         </div>
@@ -225,7 +225,7 @@
       <div id="stock-placeholder" class="panel">
         <div class="panel-body">
           <div class="empty-state">
-            <div class="empty-icon">🩸</div>
+            <div class="empty-icon"><i data-lucide="droplet"></i></div>
             <h3 id="stock-placeholder-title">Loading your blood bank stock…</h3>
             <p id="stock-placeholder-message">Your registered stock will appear here.</p>
           </div>
@@ -236,6 +236,7 @@
 </div>
 
 <div id="toast-container" aria-live="polite"></div>
+<script src="js/lucide.min.js"></script>
 <script src="js/api.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/bloodbank.js"></script>

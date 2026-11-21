@@ -8,6 +8,8 @@ function escHtml(value) {
 
 let _medicalOfficerApplicationId = null;
 let _medicalOfficerAuthorized = false;
+let _medicalOfficerDocumentUrl = null;
+let _medicalOfficerDocumentPreviewRequest = 0;
 
 function medicalReviewItem(label, value) {
   return `<div class="medical-review-item"><span class="medical-review-label">${escHtml(label)}</span>${escHtml(value || '—')}</div>`;
@@ -142,7 +144,7 @@ async function openMedicalApplication(id) {
   ];
   document.getElementById('medical-documents').innerHTML = documents.map(([type, label, exists]) =>
     exists
-      ? `<button class="btn btn-outline btn-sm" onclick="downloadMedicalDocument(${Number(id)}, '${type}')">${escHtml(label)}</button>`
+      ? `<button class="btn btn-outline btn-sm" onclick="previewMedicalDocument(${Number(id)}, '${type}')">Preview ${escHtml(label)}</button>`
       : `<span class="medical-review-item">${escHtml(label)} not provided</span>`
   ).join('');
   document.getElementById('medical-application-remarks').value = application.remarks || '';
@@ -156,25 +158,54 @@ function closeMedicalApplication() {
   _medicalOfficerApplicationId = null;
 }
 
-async function downloadMedicalDocument(id, type) {
-  const result = await apiDownloadMedicalOfficerDocument(id, type);
+async function previewMedicalDocument(id, type) {
+  closeMedicalDocumentPreview();
+  const requestId = ++_medicalOfficerDocumentPreviewRequest;
+  const modal = document.getElementById('medical-document-preview-modal');
+  const title = type === 'identity' ? 'Identity proof' : 'Medical certificate';
+  const content = document.getElementById('medical-document-preview');
+  document.getElementById('medical-document-preview-title').textContent = title;
+  content.textContent = 'Loading preview…';
+  modal.classList.add('open');
+
+  const result = await apiGetMedicalOfficerDocument(id, type);
+  if (requestId !== _medicalOfficerDocumentPreviewRequest) return;
   if (!result.ok) {
+    closeMedicalDocumentPreview();
     showToast(result.data?.message || 'Could not retrieve this document.', 'error');
     return;
   }
-  const extension = {
-    'application/pdf': 'pdf',
-    'image/jpeg': 'jpg',
-    'image/png': 'png',
-  }[result.blob.type] || 'document';
-  const url = URL.createObjectURL(result.blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${type}-proof.${extension}`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  if (!['application/pdf', 'image/jpeg', 'image/png'].includes(result.blob.type)) {
+    closeMedicalDocumentPreview();
+    showToast('This document type cannot be previewed.', 'error');
+    return;
+  }
+
+  _medicalOfficerDocumentUrl = URL.createObjectURL(result.blob);
+
+  if (result.blob.type === 'application/pdf') {
+    const frame = document.createElement('iframe');
+    frame.className = 'medical-document-frame';
+    frame.src = _medicalOfficerDocumentUrl;
+    frame.title = `${title} preview`;
+    content.replaceChildren(frame);
+  } else {
+    const image = document.createElement('img');
+    image.className = 'medical-document-image';
+    image.src = _medicalOfficerDocumentUrl;
+    image.alt = `${title} preview`;
+    content.replaceChildren(image);
+  }
+}
+
+function closeMedicalDocumentPreview() {
+  _medicalOfficerDocumentPreviewRequest += 1;
+  document.getElementById('medical-document-preview-modal').classList.remove('open');
+  document.getElementById('medical-document-preview').replaceChildren();
+  if (_medicalOfficerDocumentUrl) {
+    URL.revokeObjectURL(_medicalOfficerDocumentUrl);
+    _medicalOfficerDocumentUrl = null;
+  }
 }
 
 async function reviewMedicalApplication(status) {

@@ -49,6 +49,11 @@
 #medical-application-modal .modal { max-width: 760px; max-height: 90vh; overflow-y: auto; }
 #medical-application-content { display: grid; gap: 20px; }
 #medical-application-remarks { margin-top: 7px; }
+#medical-document-preview-modal { z-index: 210; }
+.medical-document-preview-modal { max-width: 1000px; max-height: 92vh; }
+.medical-document-preview { display: flex; justify-content: center; min-height: 180px; }
+.medical-document-frame { width: 100%; height: 68vh; border: 0; background: #f3f4f6; }
+.medical-document-image { max-width: 100%; max-height: 68vh; object-fit: contain; }
 
 @media (max-width: 600px) {
   .medical-filter { width: 100%; }

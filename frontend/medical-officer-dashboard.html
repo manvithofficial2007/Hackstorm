@@ -144,6 +144,21 @@
     </div>
   </div>
 
+  <div class="modal-overlay" id="medical-document-preview-modal" role="dialog" aria-modal="true" aria-labelledby="medical-document-preview-title">
+    <div class="modal medical-document-preview-modal">
+      <div class="modal-header">
+        <h2 class="modal-title" id="medical-document-preview-title">Document preview</h2>
+        <button class="modal-close" onclick="closeMedicalDocumentPreview()" aria-label="Close preview">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="medical-document-preview" class="medical-document-preview" aria-live="polite"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" onclick="closeMedicalDocumentPreview()">Close</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast-container" aria-live="polite"></div>
   <script src="js/api.js"></script>
   <script src="js/auth.js"></script>

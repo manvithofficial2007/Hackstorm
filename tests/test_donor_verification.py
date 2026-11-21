@@ -460,6 +460,31 @@ class DonorVerificationTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 403)
 
+    def test_medical_officer_document_is_returned_inline_for_preview(self):
+        filename = f"{'a' * 48}.pdf"
+        donor = SimpleNamespace(identity_document_path=filename)
+        medical_officer = SimpleNamespace(
+            user_id=3, role="medical_officer", account_status="active"
+        )
+        with tempfile.TemporaryDirectory() as upload_dir:
+            with open(os.path.join(upload_dir, filename), "wb") as document:
+                document.write(b"%PDF-1.4 preview")
+            with (
+                patch.object(blood_bridge, "PRIVATE_UPLOAD_DIR", upload_dir),
+                patch("app.current_user", return_value=medical_officer),
+                patch.object(blood_bridge.db.session, "get", return_value=donor),
+            ):
+                response = self.client.get(
+                    "/api/medical-officer/applications/1/documents/identity",
+                    headers=self.auth_headers(self.medical_officer_token),
+                )
+            try:
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.mimetype, "application/pdf")
+                self.assertIn("inline", response.headers["Content-Disposition"])
+            finally:
+                response.close()
+
     def test_rejecting_or_marking_defective_requires_remarks(self):
         donor_application = SimpleNamespace(verification_status="pending")
         with (

@@ -2017,7 +2017,7 @@ def medical_officer_application_document(donor_id, document_type):
     response = send_file(
         path,
         mimetype=mimetype,
-        as_attachment=True,
+        as_attachment=False,
         download_name=f"{document_type}.{os.path.splitext(filename)[1].lower().lstrip('.')}",
         conditional=False,
         max_age=0,

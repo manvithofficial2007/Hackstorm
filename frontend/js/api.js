@@ -260,7 +260,7 @@ async function apiUpdateMedicalOfficerApplication(id, status, remarks) {
   return apiPatch(`/medical-officer/applications/${id}/status`, { status, remarks });
 }
 
-async function apiDownloadMedicalOfficerDocument(id, documentType) {
+async function apiGetMedicalOfficerDocument(id, documentType) {
   const token = sessionStorage.getItem('bb_token');
   try {
     const response = await fetch(

@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Medical Officer Dashboard – BloodBridge</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/dashboard.css" />
+  <link rel="stylesheet" href="css/forms.css" />
+  <link rel="stylesheet" href="css/medical-officer.css" />
+</head>
+<body>
+  <nav class="navbar">
+    <div class="container navbar-inner">
+      <a class="navbar-brand" href="medical-officer-dashboard.html">
+        <span class="brand-icon" aria-hidden="true">🩸</span>
+        BloodBridge <span class="medical-officer-badge">Medical Officer</span>
+      </a>
+      <div class="navbar-actions">
+        <span id="medical-officer-name" style="font-size:14px; color:var(--color-text-muted);">Verification Portal</span>
+        <button class="btn btn-ghost btn-sm" onclick="logout('medical-officer-login.html')">Log Out</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="dashboard-layout">
+    <aside class="sidebar" aria-label="Medical Officer navigation">
+      <nav class="sidebar-nav">
+        <span class="sidebar-section-label">Verification</span>
+        <a class="sidebar-link active" href="#overview">
+          <span class="link-icon">📊</span><span class="link-text">Overview</span>
+        </a>
+        <a class="sidebar-link" href="#applications">
+          <span class="link-icon">📋</span><span class="link-text">Applications</span>
+        </a>
+        <div class="sidebar-divider"></div>
+        <a class="sidebar-link" href="#" onclick="logout('medical-officer-login.html');return false;">
+          <span class="link-icon">🚪</span><span class="link-text">Log Out</span>
+        </a>
+      </nav>
+    </aside>
+
+    <main class="dash-main">
+      <section id="overview">
+        <div class="dash-topbar">
+          <div>
+            <h1 class="dash-title">Medical Officer Dashboard</h1>
+            <p class="dash-subtitle" id="medical-officer-date"></p>
+          </div>
+          <button class="btn btn-outline" onclick="loadMedicalOfficerDashboard()">Refresh</button>
+        </div>
+        <div class="stat-cards">
+          <div class="stat-card primary">
+            <div class="stat-card-icon">📄</div><div class="stat-card-label">Total Applications</div>
+            <div class="stat-card-value" id="medical-stat-total">—</div>
+          </div>
+          <div class="stat-card warning">
+            <div class="stat-card-icon">⏳</div><div class="stat-card-label">Pending Review</div>
+            <div class="stat-card-value" id="medical-stat-pending">—</div>
+          </div>
+          <div class="stat-card success">
+            <div class="stat-card-icon">✓</div><div class="stat-card-label">Accepted</div>
+            <div class="stat-card-value" id="medical-stat-accepted">—</div>
+          </div>
+          <div class="stat-card info">
+            <div class="stat-card-icon">↺</div><div class="stat-card-label">Defective</div>
+            <div class="stat-card-value" id="medical-stat-defective">—</div>
+          </div>
+          <div class="stat-card warning">
+            <div class="stat-card-icon">×</div><div class="stat-card-label">Rejected</div>
+            <div class="stat-card-value" id="medical-stat-rejected">—</div>
+          </div>
+        </div>
+      </section>
+
+      <section id="applications">
+        <div class="dash-topbar">
+          <div>
+            <h2 class="dash-title">Donor Applications</h2>
+            <p class="dash-subtitle">Review personal details, health answers, and verification documents.</p>
+          </div>
+          <select class="form-control medical-filter" id="medical-status-filter" onchange="loadMedicalApplications()">
+            <option value="">All statuses</option>
+            <option value="pending">Pending</option>
+            <option value="accepted">Accepted</option>
+            <option value="rejected">Rejected</option>
+            <option value="defective">Defective</option>
+          </select>
+        </div>
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Verification queue</span>
+            <span id="medical-application-count" style="font-size:13px; color:var(--color-text-muted);"></span>
+          </div>
+          <div id="medical-applications-loading" style="text-align:center; padding:40px;">
+            <div class="spinner spinner-dark" style="margin:0 auto;"></div>
+          </div>
+          <div class="panel-body no-pad" id="medical-applications-container" style="display:none;">
+            <div class="table-wrap">
+              <table aria-label="Donor verification applications">
+                <thead>
+                  <tr><th>Donor</th><th>Email</th><th>Phone</th><th>Blood Group</th><th>Submitted</th><th>Status</th><th>Review</th></tr>
+                </thead>
+                <tbody id="medical-applications-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div class="modal-overlay" id="medical-application-modal" role="dialog" aria-modal="true" aria-labelledby="medical-application-modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 class="modal-title" id="medical-application-modal-title">Donor application</h2>
+        <button class="modal-close" onclick="closeMedicalApplication()" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body medical-review-body">
+        <div id="medical-application-loading" style="text-align:center; padding:20px;">Loading application…</div>
+        <div id="medical-application-content" style="display:none;">
+          <div class="medical-review-grid" id="medical-personal-details"></div>
+          <section>
+            <h3>Health questionnaire</h3>
+            <div class="medical-review-grid" id="medical-health-details"></div>
+          </section>
+          <section>
+            <h3>Verification documents</h3>
+            <div class="table-actions" id="medical-documents"></div>
+          </section>
+          <div>
+            <label for="medical-application-remarks">Remarks for the donor</label>
+            <textarea class="form-control" id="medical-application-remarks" rows="3" maxlength="2000" placeholder="Required when rejecting or marking the application defective"></textarea>
+            <p id="medical-application-error" role="alert" style="display:none; color:var(--color-danger); margin-top:6px; font-size:13px;"></p>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer" id="medical-application-actions" style="display:none;">
+        <button class="btn btn-success" onclick="reviewMedicalApplication('accepted')">Accept</button>
+        <button class="btn btn-danger" onclick="reviewMedicalApplication('rejected')">Reject</button>
+        <button class="btn btn-outline" onclick="reviewMedicalApplication('defective')">Mark as Defective</button>
+        <button class="btn btn-ghost" onclick="closeMedicalApplication()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" aria-live="polite"></div>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script src="js/medical-officer.js"></script>
+</body>
+</html>

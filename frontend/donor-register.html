@@ -41,11 +41,12 @@
 
     <div class="form-card">
       <h1 class="form-card-title">Donor Registration</h1>
-      <p class="form-card-subtitle">
-        Register as a blood donor and start saving lives. Your information is kept private and secure.
+      <p class="form-card-subtitle" id="donor-form-subtitle">
+        Register as a blood donor and submit the information needed for confidential verification.
       </p>
 
       <div id="donor-reg-alert" class="alert" style="display:none; margin-bottom:20px;" role="alert"></div>
+      <div id="correction-remarks" class="alert alert-warning" style="display:none; margin-bottom:20px;" role="status"></div>
 
       <!-- Age-block banner (shown if under 18) -->
       <div id="age-block-banner" class="alert alert-danger" style="display:none;" role="alert">
@@ -143,6 +144,54 @@
 
         <div class="form-divider"></div>
 
+        <div class="form-section-title">Health Questionnaire</div>
+        <p class="field-hint">These answers are shared only with authorized administrators and are not a medical assessment.</p>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="dr-medical-conditions">Do you have any ongoing medical conditions? <span class="required">*</span></label>
+            <select class="form-control" id="dr-medical-conditions" required>
+              <option value="">— Select —</option><option value="yes">Yes</option><option value="no">No</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="dr-medications">Are you taking prescription medication? <span class="required">*</span></label>
+            <select class="form-control" id="dr-medications" required>
+              <option value="">— Select —</option><option value="yes">Yes</option><option value="no">No</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label for="dr-recent-illness">Have you had a recent illness or infection? <span class="required">*</span></label>
+            <select class="form-control" id="dr-recent-illness" required>
+              <option value="">— Select —</option><option value="yes">Yes</option><option value="no">No</option>
+            </select>
+          </div>
+          <div class="form-group span-2">
+            <label for="dr-health-details">Additional details (optional)</label>
+            <textarea class="form-control" id="dr-health-details" maxlength="1000" rows="3" placeholder="Add context for the reviewing administrator"></textarea>
+          </div>
+        </div>
+
+        <div class="form-divider"></div>
+
+        <div class="form-section-title">Verification Documents</div>
+        <p class="field-hint">Upload a clear identity proof and medical certificate. PDF, JPG, JPEG, or PNG; up to 5 MB each.</p>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="dr-identity-document">Identity proof <span class="required">*</span></label>
+            <input class="form-control" type="file" id="dr-identity-document" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" />
+            <span class="field-error" id="dr-identity-document-error"></span>
+            <span class="field-hint" id="identity-document-hint"></span>
+          </div>
+          <div class="form-group">
+            <label for="dr-medical-certificate">Medical certificate <span class="required">*</span></label>
+            <input class="form-control" type="file" id="dr-medical-certificate" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" />
+            <span class="field-error" id="dr-medical-certificate-error"></span>
+            <span class="field-hint" id="medical-certificate-hint"></span>
+          </div>
+        </div>
+
+        <div class="form-divider"></div>
+
         <!-- Location -->
         <div class="form-section-title">Location</div>
 
@@ -206,9 +255,9 @@
           </div>
         </div>
 
-        <div class="form-divider"></div>
+        <div class="form-divider" id="donor-password-divider"></div>
 
-        <div class="form-group">
+        <div class="form-group" id="donor-password-group">
           <label for="dr-password">Password <span class="required">*</span></label>
           <div class="input-group">
             <input class="form-control" type="password" id="dr-password" placeholder="Minimum 8 characters" autocomplete="new-password" required />
@@ -218,7 +267,7 @@
           <span class="field-hint">At least 8 characters.</span>
         </div>
 
-        <div class="form-group">
+        <div class="form-group" id="donor-confirm-password-group">
           <label for="dr-confirm-password">Confirm password <span class="required">*</span></label>
           <div class="input-group">
             <input class="form-control" type="password" id="dr-confirm-password" placeholder="Repeat your password" autocomplete="new-password" required />
@@ -253,14 +302,13 @@
 <div class="modal-overlay" id="success-modal" role="dialog" aria-modal="true" aria-labelledby="success-modal-title">
   <div class="modal">
     <div class="modal-header">
-      <h2 class="modal-title" id="success-modal-title">🎉 Registration Successful!</h2>
+      <h2 class="modal-title" id="success-modal-title">Application Submitted</h2>
     </div>
     <div class="modal-body">
-      Thank you for registering as a blood donor on Blood Bridge. Your profile has been created.
-      You will receive notifications when your blood type is needed in your area.
+      Thank you for applying to become a donor. Your application is pending verification. You can check its status after signing in.
     </div>
     <div class="modal-footer">
-      <a class="btn btn-primary" href="login.html">Go to Login Page</a>
+      <a class="btn btn-primary" id="donor-success-link" href="login.html">Go to Login Page</a>
     </div>
   </div>
 </div>

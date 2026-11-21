@@ -9,31 +9,78 @@ function escHtml(str) {
 }
 
 // ── Donor Registration Form ────────────────────────────────
-function initDonorRegisterForm() {
+async function initDonorRegisterForm() {
   const form = document.getElementById('donor-register-form');
   if (!form) return;
 
+  const isCorrection = new URLSearchParams(window.location.search).get('mode') === 'correction';
   const user = isLoggedIn() ? getCurrentUser() : null;
   if (user) {
     const nameInput = document.getElementById('dr-name');
     const emailInput = document.getElementById('dr-email');
     const phoneInput = document.getElementById('dr-phone');
-    if (nameInput) {
-      nameInput.value = user.name || '';
-      nameInput.readOnly = true;
+    if (nameInput) nameInput.value = user.name || '';
+    if (emailInput) {
+      emailInput.value = user.email || '';
+      emailInput.readOnly = true;
     }
-    if (emailInput) emailInput.value = user.email || '';
-    if (phoneInput) {
-      phoneInput.value = user.phone || '';
-      phoneInput.readOnly = true;
+    if (phoneInput) phoneInput.value = user.phone || '';
+    if (!isCorrection) {
+      if (nameInput) nameInput.readOnly = true;
+      if (phoneInput) phoneInput.readOnly = true;
     }
-    ['dr-password', 'dr-confirm-password'].forEach(id => {
+    ['dr-password', 'dr-confirm-password', 'donor-password-divider'].forEach(id => {
       const input = document.getElementById(id);
       if (input) {
         input.required = false;
-        input.closest('.form-group').style.display = 'none';
+        const group = input.closest('.form-group') || input;
+        group.style.display = 'none';
       }
     });
+  }
+
+  if (isCorrection) {
+    if (!(await requireAuth('donor'))) return;
+    const result = await apiGetMyDonorApplication();
+    if (!result.ok || result.data.status !== 'defective') {
+      showAlert('donor-reg-alert', result.data?.message || 'There is no defective donor application to correct.', 'danger');
+      form.querySelectorAll('input, select, textarea, button').forEach(field => { field.disabled = true; });
+      return;
+    }
+    const application = result.data;
+    document.getElementById('dr-name').value = application.name || '';
+    document.getElementById('dr-email').value = application.email || '';
+    document.getElementById('dr-email').readOnly = true;
+    document.getElementById('dr-phone').value = application.phone || '';
+    document.getElementById('dr-dob').value = application.date_of_birth || '';
+    document.getElementById('dr-age').value = application.age || '';
+    document.getElementById('dr-blood-group').value = application.blood_group || '';
+    document.getElementById('dr-availability').value = application.available ? 'available' : 'unavailable';
+    document.getElementById('dr-city').value = application.city || '';
+    document.getElementById('dr-last-donation').value = application.last_donation || '';
+    document.getElementById('dr-first-time').checked = !application.last_donation;
+    document.getElementById('dr-last-donation').required = !!application.last_donation;
+    document.getElementById('last-donation-req').style.display =
+      application.last_donation ? 'inline' : 'none';
+    const answers = application.health_questionnaire || {};
+    document.getElementById('dr-medical-conditions').value = answers.medical_conditions || '';
+    document.getElementById('dr-medications').value = answers.prescription_medication || '';
+    document.getElementById('dr-recent-illness').value = answers.recent_illness || '';
+    document.getElementById('dr-health-details').value = answers.details || '';
+    document.getElementById('donor-form-subtitle').textContent = 'Correct the requested information and resubmit your donor application.';
+    document.querySelector('.form-card-title').textContent = 'Correct Donor Application';
+    document.getElementById('dr-submit-btn').textContent = 'Resubmit for Verification';
+    const remarks = document.getElementById('correction-remarks');
+    remarks.textContent = `Administrator remarks: ${application.remarks}`;
+    remarks.style.display = 'flex';
+    if (application.has_identity_document) {
+      document.getElementById('identity-document-hint').textContent = 'A saved identity proof is on file; select a new file to replace it.';
+      document.querySelector('label[for="dr-identity-document"] .required').style.display = 'none';
+    }
+    if (application.has_medical_certificate) {
+      document.getElementById('medical-certificate-hint').textContent = 'A saved medical certificate is on file; select a new file to replace it.';
+      document.querySelector('label[for="dr-medical-certificate"] .required').style.display = 'none';
+    }
   }
 
   const dobInput        = document.getElementById('dr-dob');
@@ -45,6 +92,16 @@ function initDonorRegisterForm() {
   const eligWarn        = document.getElementById('eligibility-warning');
   const ageBlockBanner  = document.getElementById('age-block-banner');
   const submitBtn       = document.getElementById('dr-submit-btn');
+  if (isCorrection) {
+    const dob = new Date(dobInput.value);
+    if (!Number.isNaN(dob.getTime())) {
+      const today = new Date();
+      let existingAge = today.getFullYear() - dob.getFullYear();
+      if (today.getMonth() < dob.getMonth() ||
+          (today.getMonth() === dob.getMonth() && today.getDate() < dob.getDate())) existingAge--;
+      ageInput.value = existingAge;
+    }
+  }
 
   // Auto-calculate age from DOB
   if (dobInput) {
@@ -94,10 +151,10 @@ function initDonorRegisterForm() {
     });
   }
 
-  form.addEventListener('submit', handleDonorRegisterSubmit);
+  form.addEventListener('submit', event => handleDonorRegisterSubmit(event, isCorrection));
 }
 
-async function handleDonorRegisterSubmit(e) {
+async function handleDonorRegisterSubmit(e, isCorrection = false) {
   e.preventDefault();
   const form = e.target;
   clearAllErrors(form);
@@ -120,6 +177,9 @@ async function handleDonorRegisterSubmit(e) {
     validateRequired('dr-blood-group', 'Blood group is required.'),
     validateRequired('dr-availability', 'Please select your availability.'),
     validateRequired('dr-city', 'City is required.'),
+    validateRequired('dr-medical-conditions', 'Answer the health questionnaire.'),
+    validateRequired('dr-medications', 'Answer the health questionnaire.'),
+    validateRequired('dr-recent-illness', 'Answer the health questionnaire.'),
   ];
 
   const password = document.getElementById('dr-password').value;
@@ -136,6 +196,16 @@ async function handleDonorRegisterSubmit(e) {
   if (!isFirstTime) {
     checks.push(validateRequired('dr-last-donation', 'Last donation date is required (or check first-time donor).'));
   }
+  if (!isCorrection) {
+    if (!document.getElementById('dr-identity-document').files.length) {
+      showFieldError('dr-identity-document', 'Identity proof is required.');
+      checks.push(false);
+    }
+    if (!document.getElementById('dr-medical-certificate').files.length) {
+      showFieldError('dr-medical-certificate', 'Medical certificate is required.');
+      checks.push(false);
+    }
+  }
 
   const consentCheck = document.getElementById('dr-consent');
   if (consentCheck && !consentCheck.checked) {
@@ -148,21 +218,34 @@ async function handleDonorRegisterSubmit(e) {
   const btn     = document.getElementById('dr-submit-btn');
   const restore = setButtonLoading(btn, 'Registering…');
 
-  const payload = {
-    name:          document.getElementById('dr-name').value.trim(),
-    email:         document.getElementById('dr-email').value.trim(),
-    phone:         document.getElementById('dr-phone').value.trim(),
-    password,
-    dob:           document.getElementById('dr-dob').value,
-    age:           age,
-    blood_group:   document.getElementById('dr-blood-group').value,
-    available:     document.getElementById('dr-availability').value === 'available',
-    first_time:    isFirstTime,
-    last_donation: isFirstTime ? null : document.getElementById('dr-last-donation').value,
-    city:          document.getElementById('dr-city').value,
-  };
+  const payload = new FormData();
+  payload.append('name', document.getElementById('dr-name').value.trim());
+  payload.append('email', document.getElementById('dr-email').value.trim());
+  payload.append('phone', document.getElementById('dr-phone').value.trim());
+  payload.append('password', password);
+  payload.append('dob', document.getElementById('dr-dob').value);
+  payload.append('age', String(age));
+  payload.append('blood_group', document.getElementById('dr-blood-group').value);
+  payload.append('available', String(document.getElementById('dr-availability').value === 'available'));
+  payload.append('last_donation', isFirstTime ? '' : document.getElementById('dr-last-donation').value);
+  payload.append('city', document.getElementById('dr-city').value);
+  payload.append('health_questionnaire', JSON.stringify({
+    medical_conditions: document.getElementById('dr-medical-conditions').value,
+    prescription_medication: document.getElementById('dr-medications').value,
+    recent_illness: document.getElementById('dr-recent-illness').value,
+    details: document.getElementById('dr-health-details').value.trim(),
+  }));
+  for (const [field, inputId] of [
+    ['identity_document', 'dr-identity-document'],
+    ['medical_certificate', 'dr-medical-certificate'],
+  ]) {
+    const file = document.getElementById(inputId).files[0];
+    if (file) payload.append(field, file);
+  }
 
-  const result = await apiRegisterDonor(payload);
+  const result = isCorrection
+    ? await apiResubmitDonorApplication(payload)
+    : await apiRegisterDonor(payload);
   restore();
 
   if (!result.ok) {
@@ -170,15 +253,28 @@ async function handleDonorRegisterSubmit(e) {
     return;
   }
 
-  if (loggedIn) {
+  if (loggedIn && !isCorrection) {
     const user = result.data?.user || getCurrentUser();
     user.role = 'donor';
     saveSession(sessionStorage.getItem('bb_token'), user);
   }
 
+  if (isCorrection) {
+    showToast(result.data?.message || 'Application resubmitted.', 'success');
+    setTimeout(() => { window.location.href = 'donor-dashboard.html'; }, 800);
+    return;
+  }
+
   // Show success modal
   const modal = document.getElementById('success-modal');
-  if (modal) modal.classList.add('open');
+  if (modal) {
+    const successLink = document.getElementById('donor-success-link');
+    if (loggedIn && successLink) {
+      successLink.href = 'donor-dashboard.html';
+      successLink.textContent = 'View application status';
+    }
+    modal.classList.add('open');
+  }
   else {
     showToast('Donor registered successfully!', 'success');
     setTimeout(() => { window.location.href = 'login.html'; }, 1200);
@@ -199,6 +295,32 @@ async function initDonorDashboard() {
     const nameEl    = document.getElementById('nav-user-name');
     if (welcomeEl) welcomeEl.textContent = `Welcome back, ${user.name.split(' ')[0]}!`;
     if (nameEl)    nameEl.textContent    = user.name.split(' ')[0];
+  }
+
+  const applicationResult = await apiGetMyDonorApplication();
+  if (!applicationResult.ok) {
+    showToast(applicationResult.data?.message || 'Could not load your donor application.', 'error');
+    return;
+  }
+  const application = applicationResult.data;
+  if (application.status !== 'accepted') {
+    const statusLabels = {
+      pending: ['Verification Pending', 'Your application is being reviewed. You can access donor features after it is accepted.'],
+      rejected: ['Application Rejected', application.remarks || 'Your application was rejected. Contact an administrator if you need more information.'],
+      defective: ['Corrections Required', application.remarks || 'Please correct your application and resubmit it for review.'],
+    };
+    const [title, message] = statusLabels[application.status] || ['Application Status', 'Your donor application cannot access donor features yet.'];
+    document.getElementById('application-status-title').textContent = title;
+    document.getElementById('application-status-message').textContent = message;
+    document.getElementById('application-status-card').style.display = 'flex';
+    document.getElementById('application-correction-link').style.display =
+      application.status === 'defective' ? 'inline-flex' : 'none';
+    ['profile-card', 'incoming-section', 'history-section'].forEach(id => {
+      document.getElementById(id).style.display = 'none';
+    });
+    document.querySelector('.dash-main > .stat-cards').style.display = 'none';
+    document.getElementById('availability-toggle-wrap').style.display = 'none';
+    return;
   }
 
   await loadDonorProfile();

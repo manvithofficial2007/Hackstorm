@@ -10,10 +10,9 @@ Blood Bridge serves the existing HTML/CSS/JavaScript frontend from a Flask API a
 
 ## Windows PowerShell setup
 
-Run these commands from the project root (`D:\Hackthon\Hackstorm`):
+Run these commands from the cloned project root in PowerShell:
 
 ```powershell
-cd "D:\Hackthon\Hackstorm"
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
@@ -26,19 +25,12 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 .\.venv\Scripts\Activate.ps1
 ```
 
-## Create the MySQL schema
+## Create or update the TiDB schema
 
-1. Start MySQL Server.
-2. Open `database\blood_bridge_schema.sql` from MySQL Workbench.
-3. Execute the full script. It creates the empty `blood_bridge` database and its tables. Re-running the script is safe because each table uses `IF NOT EXISTS`.
+1. Open `database\blood_bridge_schema.sql` in the TiDB SQL editor.
+2. Execute the full script. It creates the `blood_bridge` database and tables, and adds the donor-verification fields and `medical_officer` role. It can also update an existing BloodBridge database; existing donors without a verification status remain accepted, while new applications default to pending. The script can be rerun safely.
 
 The schema does not insert sample dashboard records. Register real accounts and blood banks through the app.
-
-The schema file is located at:
-
-```text
-D:\Hackthon\Hackstorm\database\blood_bridge_schema.sql
-```
 
 ## Configure and run
 
@@ -66,7 +58,24 @@ http://127.0.0.1:5000/
 
 When a requester posts a blood request, Blood Bridge emails active, eligible donors whose blood group and city match. Patient details are not included in the email; recipients must sign in to view the request.
 
-For Gmail, enable 2-Step Verification and create an App Password. Use the App Password here, not your regular Google account password. Set these values in the same PowerShell window used to run Flask:
+### Brevo on Render
+
+Render may block outbound SMTP connections. Use Brevo's transactional email API instead; the app sends API requests over HTTPS. In Brevo, verify the sender email address and create an API key (not an SMTP key).
+
+Add these environment variables in the Render service's **Environment** settings:
+
+```text
+BREVO_API_KEY=<your Brevo API key>
+BREVO_SENDER_EMAIL=<your verified sender email>
+BREVO_SENDER_NAME=Blood Bridge
+PUBLIC_APP_URL=https://<your Render service>.onrender.com
+```
+
+Save the changes and redeploy. When `BREVO_API_KEY` is set, the app uses Brevo's API instead of SMTP. Keep the API key private.
+
+### SMTP for local development
+
+For local development, the existing SMTP option remains available. For Gmail, enable 2-Step Verification and create an App Password. Set these values in the same PowerShell window used to run Flask:
 
 ```powershell
 $env:SMTP_HOST = "smtp.gmail.com"
@@ -78,14 +87,13 @@ $secure = Read-Host "Gmail App Password" -AsSecureString
 $env:SMTP_PASSWORD = (New-Object System.Net.NetworkCredential("", $secure)).Password -replace '\s', ''
 ```
 
-`SMTP_FROM` defaults to `SMTP_USERNAME`, and `SMTP_TIMEOUT_SECONDS` defaults to `10`. If SMTP is not configured or delivery fails, the blood request is still saved and the requester sees a warning; the server logs the delivery status. Keep SMTP credentials in environment variables and never commit them.
+`SMTP_FROM` defaults to `SMTP_USERNAME`, and `SMTP_TIMEOUT_SECONDS` defaults to `10`. If email is not configured or delivery fails, the blood request is still saved and the requester sees a warning; the server logs the delivery status. Keep email credentials in environment variables and never commit them.
 
 ## Create the first admin account
 
-Admin registration is not available on the public signup page. In a second PowerShell window, configure the same MySQL environment variables from above, activate the virtual environment, then run:
+Admin registration is not available on the public signup page. In a second PowerShell window, change to the project root, configure the same MySQL environment variables from above, activate the virtual environment, then run:
 
 ```powershell
-cd "D:\Hackthon\Hackstorm"
 .\.venv\Scripts\Activate.ps1
 $env:MYSQL_HOST = "127.0.0.1"
 $env:MYSQL_PORT = "3306"
@@ -96,6 +104,22 @@ python -m flask --app app create-admin
 ```
 
 Follow the prompts. The password is requested securely and stored only as a Werkzeug password hash. Use those credentials at `http://127.0.0.1:5000/admin-login.html`.
+
+## Create a medical officer account
+
+Medical officers use a separate login and verification dashboard. Public signup cannot create a medical officer account. With the MySQL environment variables configured, create an account from the project root:
+
+```powershell
+python -m flask --app app create-medical-officer
+```
+
+Follow the prompts, then sign in at `http://127.0.0.1:5000/medical-officer-login.html`. Medical officers can review donor applications but do not get access to the main admin dashboard.
+
+## Donor application verification
+
+Donor registrations include a health questionnaire and identity and medical documents. Medical officers review applications in the separate Medical Officer dashboard. Rejecting an application or marking it defective requires remarks. Defective donors can sign in, correct their application, replace either document, and resubmit without creating another donor account. Only accepted donors can access donor features.
+
+Uploads are stored outside the static frontend at `instance\private_uploads` by default. Set `PRIVATE_UPLOAD_DIR` to a protected persistent directory in production; do not point it inside `frontend` or serve it through a public web server. The application stores only generated filenames in MySQL and streams documents through medical-officer-authorized endpoints. Access to these documents and health information requires an active Medical Officer JWT.
 
 The health endpoint is `http://127.0.0.1:5000/api/health`; it reports `{"status":"ok","database":"mysql"}` when the app is running.
 

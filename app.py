@@ -1,13 +1,18 @@
+import json
 import os
 import re
+import secrets
 import smtplib
 import ssl
+import urllib.error
+import urllib.request
 from datetime import date, datetime, timedelta
 from email.message import EmailMessage
+from email.utils import formataddr, parseaddr
 from functools import wraps
 
 import click
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, request, send_file, send_from_directory
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager, create_access_token, get_jwt_identity, jwt_required
 from flask_sqlalchemy import SQLAlchemy
@@ -19,6 +24,21 @@ from werkzeug.security import check_password_hash, generate_password_hash
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
 DONATION_INTERVAL_DAYS = int(os.getenv("DONATION_INTERVAL_DAYS", "90"))
+PRIVATE_UPLOAD_DIR = os.getenv(
+    "PRIVATE_UPLOAD_DIR", os.path.join(BASE_DIR, "instance", "private_uploads")
+)
+MAX_DOCUMENT_SIZE = 5 * 1024 * 1024
+ALLOWED_DOCUMENTS = {
+    ".pdf": (b"%PDF-", "application/pdf"),
+    ".jpg": (b"\xff\xd8\xff", "image/jpeg"),
+    ".jpeg": (b"\xff\xd8\xff", "image/jpeg"),
+    ".png": (b"\x89PNG\r\n\x1a\n", "image/png"),
+}
+QUESTIONNAIRE_FIELDS = (
+    "medical_conditions",
+    "prescription_medication",
+    "recent_illness",
+)
 
 
 def mysql_database_url():
@@ -71,6 +91,7 @@ app.config.update(
     SECRET_KEY=os.getenv("SECRET_KEY") or os.urandom(32),
     JWT_SECRET_KEY=os.getenv("JWT_SECRET_KEY") or os.urandom(32),
     JWT_ACCESS_TOKEN_EXPIRES=timedelta(hours=6),
+    MAX_CONTENT_LENGTH=2 * MAX_DOCUMENT_SIZE + 1024 * 1024,
 )
 
 db = SQLAlchemy(app)
@@ -80,8 +101,9 @@ CORS(app, resources={r"/api/*": {"origins": "*"}})
 
 @app.after_request
 def disable_frontend_asset_caching(response):
-    if not request.path.startswith("/api/"):
-        response.headers["Cache-Control"] = "no-store"
+    response.headers["Cache-Control"] = (
+        "private, no-store" if request.path.startswith("/api/") else "no-store"
+    )
     return response
 
 
@@ -121,8 +143,14 @@ class DonorDetails(db.Model):
         BigInteger, db.ForeignKey("users.user_id"), nullable=False, unique=True
     )
     age = db.Column(db.Integer, nullable=False)
+    date_of_birth = db.Column(db.Date)
     blood_group = db.Column(db.String(10), nullable=False)
     last_donation_date = db.Column(db.Date)
+    verification_status = db.Column(db.String(20), nullable=False, default="pending")
+    verification_remarks = db.Column(db.Text)
+    health_questionnaire = db.Column(db.JSON)
+    identity_document_path = db.Column(db.String(255))
+    medical_certificate_path = db.Column(db.String(255))
     availability_status = db.Column(
         db.String(32), nullable=False, default="available"
     )
@@ -130,6 +158,9 @@ class DonorDetails(db.Model):
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     updated_at = db.Column(
         db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+    application_submitted_at = db.Column(
+        db.DateTime, nullable=False, default=datetime.utcnow
     )
 
     user = db.relationship("User", back_populates="donor")
@@ -280,6 +311,25 @@ def database_startup_check():
             "database/blood_bridge_schema.sql in MySQL Workbench. Missing: "
             + ", ".join(sorted(missing_tables))
         )
+    donor_columns = {
+        column["name"] for column in inspect(db.engine).get_columns("donor_details")
+    }
+    verification_columns = {
+        "date_of_birth",
+        "verification_status",
+        "verification_remarks",
+        "health_questionnaire",
+        "identity_document_path",
+        "medical_certificate_path",
+        "application_submitted_at",
+    }
+    missing_columns = verification_columns - donor_columns
+    if missing_columns:
+        raise RuntimeError(
+            "MySQL is connected, but donor verification columns are missing. Run "
+            "database/add_donor_verification.sql. Missing: "
+            + ", ".join(sorted(missing_columns))
+        )
 
 
 @app.cli.command("create-admin")
@@ -320,12 +370,54 @@ def create_admin():
         click.echo(f"Admin account created for {email}.")
 
 
+@app.cli.command("create-medical-officer")
+def create_medical_officer():
+    """Create a medical officer account without public registration."""
+    with app.app_context():
+        database_startup_check()
+        name = click.prompt("Medical officer name").strip()
+        email = click.prompt("Medical officer email").strip().lower()
+        phone = click.prompt("Medical officer phone").strip()
+        password = click.prompt(
+            "Medical officer password", hide_input=True, confirmation_prompt=True
+        )
+
+        if not name or not email or not phone:
+            raise click.ClickException("Name, email, and phone are required.")
+        if len(password) < 8:
+            raise click.ClickException(
+                "Medical officer password must be at least 8 characters."
+            )
+        if User.query.filter_by(email=email).first():
+            raise click.ClickException(f"An account with {email!r} already exists.")
+
+        officer = User(
+            full_name=name,
+            email=email,
+            phone_number=phone,
+            password_hash=generate_password_hash(password),
+            role="medical_officer",
+            account_status="active",
+        )
+        try:
+            db.session.add(officer)
+            db.session.commit()
+        except SQLAlchemyError as error:
+            db.session.rollback()
+            app.logger.exception("Failed to create medical officer account in MySQL")
+            raise click.ClickException(
+                "Could not save medical officer account to MySQL."
+            ) from error
+
+        click.echo(f"Medical officer account created for {email}.")
+
+
 def current_user():
     identity = get_jwt_identity()
     return db.session.get(User, int(identity)) if identity is not None else None
 
 
-def roles_required(*roles):
+def roles_required(*roles, allow_unverified_donor=False):
     def decorate(view):
         @wraps(view)
         @jwt_required()
@@ -337,6 +429,13 @@ def roles_required(*roles):
                 return jsonify(message="Your account is inactive."), 403
             if not any(user_has_role(user, role) for role in roles):
                 return jsonify(message="You are not authorized to access this resource."), 403
+            if (
+                "donor" in roles
+                and not allow_unverified_donor
+                and user.donor is not None
+                and user.donor.verification_status != "accepted"
+            ):
+                return jsonify(message="Your donor application has not been accepted."), 403
             return view(*args, **kwargs)
 
         return wrapped
@@ -354,6 +453,86 @@ def user_has_role(user, role):
 
 def json_body():
     return request.get_json(silent=True) or {}
+
+
+def form_boolean(value):
+    return value is True or str(value or "").strip().lower() in {"true", "1", "on"}
+
+
+def form_body():
+    return request.form.to_dict() if request.mimetype == "multipart/form-data" else json_body()
+
+
+def parse_health_questionnaire(value):
+    try:
+        answers = json.loads(value) if isinstance(value, str) else value
+    except (TypeError, ValueError):
+        raise ValueError("Health questionnaire must be valid JSON.")
+    if not isinstance(answers, dict):
+        raise ValueError("Complete the health questionnaire.")
+    if any(answers.get(field) not in {"yes", "no"} for field in QUESTIONNAIRE_FIELDS):
+        raise ValueError("Answer every health questionnaire question.")
+    details = str(answers.get("details") or "").strip()
+    if len(details) > 1000:
+        raise ValueError("Health questionnaire details must be 1000 characters or fewer.")
+    return {**{field: answers[field] for field in QUESTIONNAIRE_FIELDS}, "details": details}
+
+
+def store_application_documents(required, previous=None):
+    previous = previous or {}
+    stored = {}
+    pending_files = []
+    for field in ("identity_document", "medical_certificate"):
+        uploaded = request.files.get(field)
+        if uploaded is None or not uploaded.filename:
+            if required and not previous.get(field):
+                raise ValueError(
+                    "Upload both an identity proof and a medical certificate."
+                )
+            stored[field] = previous.get(field)
+            continue
+
+        extension = os.path.splitext(uploaded.filename)[1].lower()
+        signature, _ = ALLOWED_DOCUMENTS.get(extension, (None, None))
+        if signature is None:
+            raise ValueError("Documents must be PDF, JPG, JPEG, or PNG files.")
+        content = uploaded.stream.read(MAX_DOCUMENT_SIZE + 1)
+        uploaded.stream.seek(0)
+        if len(content) > MAX_DOCUMENT_SIZE:
+            raise ValueError("Each document must be 5 MB or smaller.")
+        if not content.startswith(signature):
+            raise ValueError("A document's file type does not match its contents.")
+        filename = secrets.token_hex(24) + extension
+        path = os.path.join(PRIVATE_UPLOAD_DIR, filename)
+        stored[field] = filename
+        pending_files.append((path, content))
+
+    os.makedirs(PRIVATE_UPLOAD_DIR, exist_ok=True)
+    created_paths = []
+    try:
+        for path, content in pending_files:
+            with open(path, "xb") as document:
+                document.write(content)
+            created_paths.append(path)
+    except OSError:
+        discard_private_files(created_paths + [path])
+        raise
+    return stored, created_paths
+
+
+def discard_private_files(paths):
+    for path in paths:
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+
+
+def donor_age(date_of_birth, today=None):
+    today = today or date.today()
+    return today.year - date_of_birth.year - (
+        (today.month, today.day) < (date_of_birth.month, date_of_birth.day)
+    )
 
 
 def normalized_email(value):
@@ -472,6 +651,37 @@ def donor_is_eligible(donor, today=None):
     return (today - donor.last_donation_date).days >= DONATION_INTERVAL_DAYS
 
 
+def _send_brevo_email(api_key, sender, recipient, message, timeout):
+    sender_name, sender_email = parseaddr(sender)
+    recipient_name, recipient_email = parseaddr(recipient)
+    if not sender_email or not recipient_email:
+        raise ValueError("Email sender or recipient address is invalid.")
+
+    payload = {
+        "sender": {"email": sender_email},
+        "to": [{"email": recipient_email}],
+        "subject": message["Subject"],
+        "textContent": message.get_content(),
+    }
+    if sender_name:
+        payload["sender"]["name"] = sender_name
+    if recipient_name:
+        payload["to"][0]["name"] = recipient_name
+
+    request = urllib.request.Request(
+        "https://api.brevo.com/v3/smtp/email",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "accept": "application/json",
+            "api-key": api_key,
+            "content-type": "application/json",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.status
+
+
 def email_matching_donors(record, requester_user_id):
     try:
         donors = (
@@ -480,6 +690,7 @@ def email_matching_donors(record, requester_user_id):
             .filter(
                 DonorDetails.blood_group == record.blood_group,
                 DonorDetails.availability_status == "available",
+                DonorDetails.verification_status == "accepted",
                 User.account_status == "active",
                 db.func.lower(User.city) == record.city.strip().lower(),
                 User.user_id != requester_user_id,
@@ -503,33 +714,45 @@ def email_matching_donors(record, requester_user_id):
     if not recipients:
         return {"status": "no_matching_donors", "sent": 0, "failed": 0}
 
-    smtp_username = os.getenv("SMTP_USERNAME", "").strip()
-    smtp_password = os.getenv("SMTP_PASSWORD", "")
-    if not smtp_username or not smtp_password:
-        app.logger.warning(
-            "SMTP credentials are not configured; skipped email for blood request %s",
-            record.request_id,
-        )
-        return {
-            "status": "not_configured",
-            "sent": 0,
-            "failed": len(recipients),
-        }
+    brevo_api_key = os.getenv("BREVO_API_KEY", "").strip()
+    if brevo_api_key:
+        sender_email = os.getenv("BREVO_SENDER_EMAIL", "").strip()
+        sender_name = os.getenv("BREVO_SENDER_NAME", "Blood Bridge").strip()
+        sender = formataddr((sender_name, sender_email)) if sender_name else sender_email
+        if not sender_email:
+            app.logger.error("BREVO_SENDER_EMAIL is not configured.")
+            return {
+                "status": "configuration_error",
+                "sent": 0,
+                "failed": len(recipients),
+            }
+    else:
+        smtp_username = os.getenv("SMTP_USERNAME", "").strip()
+        smtp_password = os.getenv("SMTP_PASSWORD", "")
+        if not smtp_username or not smtp_password:
+            app.logger.warning(
+                "Email provider credentials are not configured; skipped email "
+                "for blood request %s",
+                record.request_id,
+            )
+            return {
+                "status": "not_configured",
+                "sent": 0,
+                "failed": len(recipients),
+            }
+        sender = os.getenv("SMTP_FROM", smtp_username).strip()
 
-    smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com").strip()
-    sender = os.getenv("SMTP_FROM", smtp_username).strip()
     try:
-        smtp_port = int(os.getenv("SMTP_PORT", "587"))
         smtp_timeout = float(os.getenv("SMTP_TIMEOUT_SECONDS", "10"))
     except ValueError:
-        app.logger.error("SMTP_PORT and SMTP_TIMEOUT_SECONDS must be numeric.")
+        app.logger.error("SMTP_TIMEOUT_SECONDS must be numeric.")
         return {
             "status": "configuration_error",
             "sent": 0,
             "failed": len(recipients),
         }
-    if not smtp_host or not sender or not 1 <= smtp_port <= 65535 or smtp_timeout <= 0:
-        app.logger.error("SMTP configuration is invalid.")
+    if not sender or smtp_timeout <= 0:
+        app.logger.error("Email sender or timeout configuration is invalid.")
         return {
             "status": "configuration_error",
             "sent": 0,
@@ -570,31 +793,95 @@ def email_matching_donors(record, requester_user_id):
 
     sent = 0
     if messages:
-        try:
-            with smtplib.SMTP(
-                smtp_host, smtp_port, timeout=smtp_timeout
-            ) as smtp:
-                smtp.ehlo()
-                smtp.starttls(context=ssl.create_default_context())
-                smtp.ehlo()
-                smtp.login(smtp_username, smtp_password)
-                for user_id, message in messages:
-                    refused = smtp.send_message(message)
-                    if refused:
+        if brevo_api_key:
+            for user_id, message in messages:
+                try:
+                    response_status = _send_brevo_email(
+                        brevo_api_key,
+                        message["From"],
+                        message["To"],
+                        message,
+                        smtp_timeout,
+                    )
+                    if 200 <= response_status < 300:
+                        sent += 1
+                    else:
                         app.logger.warning(
-                            "SMTP refused email for donor user %s (request %s)",
+                            "Brevo API returned HTTP %s for donor user %s "
+                            "(request %s)",
+                            response_status,
                             user_id,
                             record.request_id,
                         )
                         failed += 1
-                    else:
-                        sent += 1
-        except (OSError, smtplib.SMTPException):
-            app.logger.exception(
-                "Email delivery failed for blood request %s",
-                record.request_id,
-            )
-            failed += len(messages) - sent
+                except urllib.error.HTTPError as error:
+                    app.logger.error(
+                        "Brevo API returned HTTP %s for donor user %s "
+                        "(request %s)",
+                        error.code,
+                        user_id,
+                        record.request_id,
+                    )
+                    failed += 1
+                except (urllib.error.URLError, OSError):
+                    app.logger.exception(
+                        "Brevo email delivery failed for donor user %s "
+                        "(request %s)",
+                        user_id,
+                        record.request_id,
+                    )
+                    failed += 1
+                except ValueError:
+                    app.logger.warning(
+                        "Skipping invalid email address for donor user %s "
+                        "(request %s)",
+                        user_id,
+                        record.request_id,
+                    )
+                    failed += 1
+        else:
+            smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com").strip()
+            try:
+                smtp_port = int(os.getenv("SMTP_PORT", "587"))
+            except ValueError:
+                app.logger.error("SMTP_PORT must be numeric.")
+                return {
+                    "status": "configuration_error",
+                    "sent": 0,
+                    "failed": len(recipients),
+                }
+            if not smtp_host or not 1 <= smtp_port <= 65535:
+                app.logger.error("SMTP configuration is invalid.")
+                return {
+                    "status": "configuration_error",
+                    "sent": 0,
+                    "failed": len(recipients),
+                }
+            try:
+                with smtplib.SMTP(
+                    smtp_host, smtp_port, timeout=smtp_timeout
+                ) as smtp:
+                    smtp.ehlo()
+                    smtp.starttls(context=ssl.create_default_context())
+                    smtp.ehlo()
+                    smtp.login(smtp_username, smtp_password)
+                    for user_id, message in messages:
+                        refused = smtp.send_message(message)
+                        if refused:
+                            app.logger.warning(
+                                "SMTP refused email for donor user %s (request %s)",
+                                user_id,
+                                record.request_id,
+                            )
+                            failed += 1
+                        else:
+                            sent += 1
+            except (OSError, smtplib.SMTPException):
+                app.logger.exception(
+                    "Email delivery failed for blood request %s",
+                    record.request_id,
+                )
+                failed += len(messages) - sent
 
     status = "sent" if failed == 0 else "partial_failure" if sent else "failed"
     return {"status": status, "sent": sent, "failed": failed}
@@ -687,7 +974,7 @@ def auth_me():
 @app.post("/api/donors/register")
 @jwt_required(optional=True)
 def register_donor():
-    data = json_body()
+    data = form_body()
     user = current_user()
     name = str(data.get("name") or "").strip()
     email = normalized_email(data.get("email"))
@@ -698,11 +985,17 @@ def register_donor():
     blood_group = str(data.get("blood_group") or "").strip().upper()
     valid_groups = {"A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"}
     try:
-        age = int(data.get("age") or 0)
+        date_of_birth = parse_date(data.get("dob"), "Date of birth")
+        age = donor_age(date_of_birth) if date_of_birth else int(data.get("age") or 0)
         last_donation = parse_date(data.get("last_donation"), "Last donation date")
+        questionnaire = parse_health_questionnaire(data.get("health_questionnaire"))
     except (TypeError, ValueError) as error:
         return jsonify(message=str(error)), 400
 
+    if not date_of_birth:
+        return jsonify(message="Date of birth is required."), 400
+    if date_of_birth > date.today():
+        return jsonify(message="Date of birth cannot be in the future."), 400
     if not data.get("city") or (
         user is None and (not name or not email or not phone or not password)
     ):
@@ -720,10 +1013,21 @@ def register_donor():
             return jsonify(message="Only a requester can register as a donor."), 403
         if user.donor is not None:
             return jsonify(message="You are already registered as a donor."), 409
-        user.city = str(data["city"]).strip()
     else:
         if User.query.filter_by(email=email).first():
             return jsonify(message="An account with this email already exists."), 409
+
+    try:
+        documents, created_paths = store_application_documents(required=True)
+    except ValueError as error:
+        return jsonify(message=str(error)), 400
+    except OSError:
+        app.logger.exception("Failed to store donor application documents")
+        return jsonify(message="Could not securely store uploaded documents."), 500
+
+    if user is not None:
+        user.city = str(data["city"]).strip()
+    else:
         user = User(
             full_name=name,
             email=email,
@@ -735,9 +1039,15 @@ def register_donor():
         )
     donor = DonorDetails(
         age=age,
+        date_of_birth=date_of_birth,
         blood_group=blood_group,
         last_donation_date=last_donation,
-        availability_status="available" if data.get("available") else "unavailable",
+        verification_status="pending",
+        application_submitted_at=datetime.utcnow(),
+        health_questionnaire=questionnaire,
+        identity_document_path=documents["identity_document"],
+        medical_certificate_path=documents["medical_certificate"],
+        availability_status="available" if form_boolean(data.get("available")) else "unavailable",
         eligible_status="eligible",
     )
     user.donor = donor
@@ -750,9 +1060,144 @@ def register_donor():
         db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
+        discard_private_files(created_paths)
         app.logger.exception("Failed to save donor registration to MySQL")
         return jsonify(message="Could not save donor registration to MySQL."), 500
-    return jsonify(message="Donor registered successfully.", user=serialize_user(user)), 201
+    return jsonify(
+        message="Donor application submitted for verification.",
+        user=serialize_user(user),
+        verification_status=donor.verification_status,
+    ), 201
+
+
+@app.get("/api/donors/application")
+@roles_required("donor", allow_unverified_donor=True)
+def donor_application():
+    user = current_user()
+    donor = DonorDetails.query.filter_by(user_id=user.user_id).first()
+    if donor is None:
+        return jsonify(message="Donor application not found."), 404
+    return jsonify(
+        id=donor.donor_id,
+        status=donor.verification_status,
+        remarks=donor.verification_remarks or "",
+        submitted_at=donor.application_submitted_at.isoformat(),
+        name=user.full_name,
+        email=user.email,
+        phone=user.phone_number,
+        age=donor.age,
+        date_of_birth=donor.date_of_birth.isoformat() if donor.date_of_birth else None,
+        blood_group=donor.blood_group,
+        last_donation=donor.last_donation_date.isoformat()
+        if donor.last_donation_date
+        else None,
+        available=donor.availability_status == "available",
+        city=user.city or "",
+        health_questionnaire=donor.health_questionnaire or {},
+        has_identity_document=bool(donor.identity_document_path),
+        has_medical_certificate=bool(donor.medical_certificate_path),
+    )
+
+
+@app.patch("/api/donors/application")
+@roles_required("donor", allow_unverified_donor=True)
+def resubmit_donor_application():
+    user = current_user()
+    donor = db.session.execute(
+        db.select(DonorDetails)
+        .where(DonorDetails.user_id == user.user_id)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if donor is None:
+        return jsonify(message="Donor application not found."), 404
+    if donor.verification_status != "defective":
+        return jsonify(message="Only defective applications can be corrected and resubmitted."), 409
+
+    data = form_body()
+    if normalized_email(data.get("email")) != normalized_email(user.email):
+        return jsonify(message="Incorrect email address."), 400
+    name = str(data.get("name") or "").strip()
+    phone = str(data.get("phone") or "").strip()
+    city = str(data.get("city") or "").strip()
+    blood_group = str(data.get("blood_group") or "").strip().upper()
+    valid_groups = {"A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"}
+    try:
+        date_of_birth = parse_date(data.get("dob"), "Date of birth")
+        last_donation = parse_date(data.get("last_donation"), "Last donation date")
+        questionnaire = parse_health_questionnaire(data.get("health_questionnaire"))
+    except ValueError as error:
+        return jsonify(message=str(error)), 400
+    if date_of_birth is None:
+        date_of_birth = donor.date_of_birth
+    if (
+        not name
+        or not phone
+        or not city
+        or date_of_birth is None
+        or date_of_birth > date.today()
+        or blood_group not in valid_groups
+    ):
+        return jsonify(message="Provide a valid name, phone, date of birth, blood group and city."), 400
+    age = donor_age(date_of_birth)
+    if age < 18:
+        return jsonify(message="You must be at least 18 years old to register as a donor."), 400
+    if last_donation and last_donation > date.today():
+        return jsonify(message="Last donation date cannot be in the future."), 400
+    try:
+        documents, created_paths = store_application_documents(
+            required=True,
+            previous={
+                "identity_document": donor.identity_document_path,
+                "medical_certificate": donor.medical_certificate_path,
+            },
+        )
+    except ValueError as error:
+        return jsonify(message=str(error)), 400
+    except OSError:
+        app.logger.exception("Failed to store corrected donor application documents")
+        return jsonify(message="Could not securely store uploaded documents."), 500
+
+    old_paths = {
+        donor.identity_document_path,
+        donor.medical_certificate_path,
+    }
+    donor.age = age
+    donor.date_of_birth = date_of_birth
+    donor.blood_group = blood_group
+    donor.last_donation_date = last_donation
+    donor.health_questionnaire = questionnaire
+    donor.identity_document_path = documents["identity_document"]
+    donor.medical_certificate_path = documents["medical_certificate"]
+    donor.verification_status = "pending"
+    donor.verification_remarks = None
+    donor.application_submitted_at = datetime.utcnow()
+    eligible = donor_is_eligible(donor)
+    donor.eligible_status = "eligible" if eligible else "ineligible"
+    donor.availability_status = (
+        "available" if form_boolean(data.get("available")) and eligible else "unavailable"
+    )
+    user.full_name = name
+    user.phone_number = phone
+    user.city = city
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        discard_private_files(created_paths)
+        app.logger.exception("Failed to resubmit donor application")
+        return jsonify(message="Could not resubmit donor application."), 500
+
+    replaced_paths = [
+        os.path.join(PRIVATE_UPLOAD_DIR, previous)
+        for previous in old_paths
+        if previous
+        and previous not in {
+            donor.identity_document_path,
+            donor.medical_certificate_path,
+        }
+    ]
+    discard_private_files(replaced_paths)
+    return jsonify(message="Your corrections were submitted for verification.", status="pending")
 
 
 @app.get("/api/donors/me")
@@ -918,6 +1363,13 @@ def my_requests():
         return jsonify(message="You are not authorized to access this resource."), 403
     if requested_role == "donor" and not has_donor_role:
         return jsonify(message="You are not authorized to access this resource."), 403
+    donor = DonorDetails.query.filter_by(user_id=user.user_id).first() if has_donor_role else None
+    if (
+        donor is not None
+        and donor.verification_status != "accepted"
+        and requested_role != "requester"
+    ):
+        return jsonify(message="Your donor application has not been accepted."), 403
     include_requester = has_requester_role and requested_role != "donor"
     include_donor = has_donor_role and requested_role != "requester"
     viewer_role = requested_role or (
@@ -934,7 +1386,6 @@ def my_requests():
                 ).all()
             )
     if include_donor:
-        donor = DonorDetails.query.filter_by(user_id=user.user_id).first()
         if donor:
             records_by_id.update(
                 (record.request_id, record)
@@ -1048,6 +1499,10 @@ def complete_request(request_id):
         return jsonify(message="Your account is inactive."), 403
     if user.role != "admin" and not user_has_role(user, "donor"):
         return jsonify(message="You are not authorized to complete this request."), 403
+    if user.role != "admin" and (
+        user.donor is None or user.donor.verification_status != "accepted"
+    ):
+        return jsonify(message="Your donor application has not been accepted."), 403
     record = db.session.execute(
         db.select(BloodRequest)
         .where(BloodRequest.request_id == request_id)
@@ -1109,10 +1564,165 @@ def admin_stats():
     )
 
 
+@app.get("/api/medical-officer/stats")
+@roles_required("medical_officer")
+def medical_officer_stats():
+    return jsonify(
+        total_applications=DonorDetails.query.count(),
+        pending_applications=DonorDetails.query.filter_by(
+            verification_status="pending"
+        ).count(),
+        accepted_applications=DonorDetails.query.filter_by(
+            verification_status="accepted"
+        ).count(),
+        rejected_applications=DonorDetails.query.filter_by(
+            verification_status="rejected"
+        ).count(),
+        defective_applications=DonorDetails.query.filter_by(
+            verification_status="defective"
+        ).count(),
+    )
+
+
+def serialize_donor_application(donor, include_details=True):
+    user = donor.user
+    application = {
+        "id": donor.donor_id,
+        "name": user.full_name,
+        "email": user.email,
+        "phone": user.phone_number,
+        "blood_group": donor.blood_group,
+        "submitted_at": donor.application_submitted_at.isoformat()
+        if donor.application_submitted_at
+        else None,
+        "status": donor.verification_status,
+        "remarks": donor.verification_remarks or "",
+    }
+    if include_details:
+        application.update(
+            city=user.city or "",
+            age=donor.age,
+            date_of_birth=donor.date_of_birth.isoformat() if donor.date_of_birth else None,
+            last_donation=donor.last_donation_date.isoformat()
+            if donor.last_donation_date
+            else None,
+            available=donor.availability_status == "available",
+            health_questionnaire=donor.health_questionnaire or {},
+            has_identity_document=bool(donor.identity_document_path),
+            has_medical_certificate=bool(donor.medical_certificate_path),
+        )
+    return application
+
+
+@app.get("/api/medical-officer/applications")
+@roles_required("medical_officer")
+def medical_officer_applications():
+    status = request.args.get("status", "").strip().lower()
+    if status and status not in {"pending", "accepted", "rejected", "defective"}:
+        return jsonify(message="Select a valid application status."), 400
+    query = DonorDetails.query.join(User).order_by(
+        DonorDetails.application_submitted_at.desc()
+    )
+    if status:
+        query = query.filter(DonorDetails.verification_status == status)
+    return jsonify(
+        [serialize_donor_application(donor, include_details=False) for donor in query.all()]
+    )
+
+
+@app.get("/api/medical-officer/applications/<int:donor_id>")
+@roles_required("medical_officer")
+def medical_officer_application(donor_id):
+    donor = db.session.get(DonorDetails, donor_id)
+    if donor is None:
+        return jsonify(message="Donor application not found."), 404
+    return jsonify(serialize_donor_application(donor))
+
+
+@app.patch("/api/medical-officer/applications/<int:donor_id>/status")
+@roles_required("medical_officer")
+def update_donor_application_status(donor_id):
+    donor = db.session.execute(
+        db.select(DonorDetails)
+        .where(DonorDetails.donor_id == donor_id)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if donor is None:
+        return jsonify(message="Donor application not found."), 404
+    data = json_body()
+    status = str(data.get("status") or "").strip().lower()
+    remarks = str(data.get("remarks") or "").strip()
+    if status not in {"accepted", "rejected", "defective"}:
+        return jsonify(message="Select accept, reject, or mark as defective."), 400
+    if status in {"rejected", "defective"} and not remarks:
+        return jsonify(message="Remarks are required for rejected or defective applications."), 400
+    if len(remarks) > 2000:
+        return jsonify(message="Remarks must be 2000 characters or fewer."), 400
+    if donor.verification_status != "pending":
+        return jsonify(message="Only pending applications can be reviewed."), 409
+
+    donor.verification_status = status
+    donor.verification_remarks = remarks or None
+    if status != "accepted":
+        donor.availability_status = "unavailable"
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Failed to update donor application %s", donor_id)
+        return jsonify(message="Could not update donor application status."), 500
+    return jsonify(
+        message="Donor application status updated.",
+        status=donor.verification_status,
+        remarks=donor.verification_remarks or "",
+    )
+
+
+@app.get("/api/medical-officer/applications/<int:donor_id>/documents/<document_type>")
+@roles_required("medical_officer")
+def medical_officer_application_document(donor_id, document_type):
+    field_by_type = {
+        "identity": "identity_document_path",
+        "medical-certificate": "medical_certificate_path",
+    }
+    field = field_by_type.get(document_type)
+    if field is None:
+        return jsonify(message="Document not found."), 404
+    donor = db.session.get(DonorDetails, donor_id)
+    if donor is None:
+        return jsonify(message="Donor application not found."), 404
+    filename = getattr(donor, field)
+    if not filename or not re.fullmatch(
+        r"[a-f0-9]{48}\.(?:pdf|jpg|jpeg|png)", filename
+    ):
+        return jsonify(message="Document not found."), 404
+    path = os.path.realpath(os.path.join(PRIVATE_UPLOAD_DIR, filename))
+    if os.path.commonpath((os.path.realpath(PRIVATE_UPLOAD_DIR), path)) != os.path.realpath(
+        PRIVATE_UPLOAD_DIR
+    ) or not os.path.isfile(path):
+        return jsonify(message="Document not found."), 404
+    _, mimetype = ALLOWED_DOCUMENTS[os.path.splitext(filename)[1].lower()]
+    response = send_file(
+        path,
+        mimetype=mimetype,
+        as_attachment=True,
+        download_name=f"{document_type}.{os.path.splitext(filename)[1].lower().lstrip('.')}",
+        conditional=False,
+        max_age=0,
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
 @app.get("/api/admin/donors")
 @roles_required("admin")
 def admin_donors():
-    donors = DonorDetails.query.order_by(DonorDetails.created_at.desc()).all()
+    donors = (
+        DonorDetails.query.filter_by(verification_status="accepted")
+        .order_by(DonorDetails.created_at.desc())
+        .all()
+    )
     return jsonify(
         [
             {

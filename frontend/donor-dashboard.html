@@ -64,6 +64,15 @@
 
   <!-- Main content -->
   <main class="dash-main">
+    <section class="application-status-card" id="application-status-card" style="display:none;" aria-live="polite">
+      <div>
+        <p class="application-status-eyebrow">Donor application</p>
+        <h2 id="application-status-title"></h2>
+        <p id="application-status-message"></p>
+      </div>
+      <a class="btn btn-primary" id="application-correction-link" href="donor-register.html?mode=correction" style="display:none;">Correct and resubmit</a>
+    </section>
+
     <div class="dash-topbar">
       <div>
         <h1 class="dash-title">Donor Dashboard</h1>

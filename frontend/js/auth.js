@@ -212,6 +212,7 @@ function getDashboardUrl(role) {
     requester: 'requester-dashboard.html',
     donor: 'donor-dashboard.html',
     admin: 'admin-dashboard.html',
+    medical_officer: 'medical-officer-dashboard.html',
     blood_bank: 'blood-bank-dashboard.html',
   };
   return dashboards[role] || 'index.html';
@@ -320,6 +321,7 @@ async function handleLoginSubmit(e) {
     }
     if (role === 'donor')           window.location.href = 'donor-dashboard.html';
     else if (role === 'admin')      window.location.href = 'admin-dashboard.html';
+    else if (role === 'medical_officer') window.location.href = 'medical-officer-dashboard.html';
     else if (role === 'blood_bank') window.location.href = 'blood-bank-dashboard.html';
     else                            window.location.href = 'requester-dashboard.html';
   }, 500);

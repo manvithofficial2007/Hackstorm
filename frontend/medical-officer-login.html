@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Medical Officer Sign In – BloodBridge</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/forms.css" />
+</head>
+<body>
+  <main class="auth-page">
+    <section class="auth-card">
+      <a class="auth-logo" href="index.html">
+        <span class="brand-icon" aria-hidden="true">🩸</span>
+        BloodBridge
+      </a>
+      <div style="display:flex; justify-content:center; margin:0 auto 18px;">
+        <span class="badge badge-info">MEDICAL OFFICER ACCESS</span>
+      </div>
+      <h1 class="auth-heading">Medical Officer Sign In</h1>
+      <p class="auth-subheading">Review and verify donor applications</p>
+      <div id="medical-officer-login-alert" class="alert alert-danger" style="display:none; margin-bottom:16px;" role="alert"></div>
+      <form id="medical-officer-login-form" novalidate>
+        <div class="form-group">
+          <label for="medical-officer-email">Work email <span class="required">*</span></label>
+          <input class="form-control" type="email" id="medical-officer-email" autocomplete="username" required />
+          <span class="field-error" id="medical-officer-email-error"></span>
+        </div>
+        <div class="form-group">
+          <label for="medical-officer-password">Password <span class="required">*</span></label>
+          <input class="form-control" type="password" id="medical-officer-password" autocomplete="current-password" required />
+          <span class="field-error" id="medical-officer-password-error"></span>
+        </div>
+        <button class="btn btn-primary btn-block btn-lg" type="submit" id="medical-officer-login-btn">
+          Sign In to Verification Portal
+        </button>
+      </form>
+      <p style="margin-top:20px; text-align:center;">
+        <a href="login.html" style="font-size:13px; color:var(--color-text-muted);">Back to regular login</a>
+      </p>
+    </section>
+    <p style="margin-top:16px; font-size:12px; color:#4b5563; text-align:center; max-width:360px;">
+      Medical Officer accounts are created by an authorized operator.
+    </p>
+  </main>
+  <div id="toast-container" aria-live="polite"></div>
+  <script src="js/api.js"></script>
+  <script src="js/auth.js"></script>
+  <script>
+    document.getElementById('medical-officer-login-form').addEventListener('submit', async function(event) {
+      event.preventDefault();
+      clearAllErrors(this);
+      hideAlert('medical-officer-login-alert');
+
+      const emailValid = validateEmail('medical-officer-email');
+      const passwordValid = validateMinLength('medical-officer-password', 8, 'Password');
+      if (!emailValid || !passwordValid) return;
+
+      const button = document.getElementById('medical-officer-login-btn');
+      const restore = setButtonLoading(button, 'Signing in…');
+      const result = await apiLogin(
+        document.getElementById('medical-officer-email').value.trim(),
+        document.getElementById('medical-officer-password').value
+      );
+      restore();
+
+      if (!result.ok) {
+        showAlert('medical-officer-login-alert', result.data?.message || 'Sign in failed.');
+        return;
+      }
+      if (result.data.user.role !== 'medical_officer') {
+        showAlert('medical-officer-login-alert', 'This account does not have Medical Officer access.');
+        return;
+      }
+      saveSession(result.data.token, result.data.user);
+      window.location.href = 'medical-officer-dashboard.html';
+    });
+  </script>
+</body>
+</html>

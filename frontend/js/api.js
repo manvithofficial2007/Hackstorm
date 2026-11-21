@@ -27,8 +27,9 @@ async function apiFetch(endpoint, options = {}) {
     ? null
     : sessionStorage.getItem('bb_token');
 
+  const isFormData = options.body instanceof FormData;
   const headers = {
-    'Content-Type': 'application/json',
+    ...(!isFormData ? { 'Content-Type': 'application/json' } : {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.headers || {}),
   };
@@ -164,7 +165,18 @@ async function apiUpdateDonorAvailability(available) {
 }
 
 async function apiRegisterDonor(payload) {
+  if (payload instanceof FormData) {
+    return apiFetch('/donors/register', { method: 'POST', body: payload });
+  }
   return apiPost('/donors/register', payload);
+}
+
+async function apiGetMyDonorApplication() {
+  return apiGet('/donors/application');
+}
+
+async function apiResubmitDonorApplication(payload) {
+  return apiFetch('/donors/application', { method: 'PATCH', body: payload });
 }
 
 async function apiGetIncomingRequests() {
@@ -228,6 +240,42 @@ async function apiGetAllRequesters() {
 
 async function apiGetAllRequests() {
   return apiGet('/admin/blood-requests');
+}
+
+/* Medical Officer */
+async function apiGetMedicalOfficerStats() {
+  return apiGet('/medical-officer/stats');
+}
+
+async function apiGetMedicalOfficerApplications(status = '') {
+  const query = status ? `?status=${encodeURIComponent(status)}` : '';
+  return apiGet(`/medical-officer/applications${query}`);
+}
+
+async function apiGetMedicalOfficerApplication(id) {
+  return apiGet(`/medical-officer/applications/${id}`);
+}
+
+async function apiUpdateMedicalOfficerApplication(id, status, remarks) {
+  return apiPatch(`/medical-officer/applications/${id}/status`, { status, remarks });
+}
+
+async function apiDownloadMedicalOfficerDocument(id, documentType) {
+  const token = sessionStorage.getItem('bb_token');
+  try {
+    const response = await fetch(
+      `${API_BASE_URL}/medical-officer/applications/${id}/documents/${encodeURIComponent(documentType)}`,
+      { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+    );
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      return { ok: false, status: response.status, data };
+    }
+    return { ok: true, blob: await response.blob() };
+  } catch (error) {
+    console.error('Document request failed:', error);
+    return { ok: false, status: 0, data: { message: 'Network error. Please try again.' } };
+  }
 }
 
 /**

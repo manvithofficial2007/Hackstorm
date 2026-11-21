@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS users (
     email VARCHAR(150) NOT NULL,
     phone_number VARCHAR(20) NOT NULL,
     password_hash VARCHAR(255) NOT NULL,
-    role ENUM('donor', 'requester', 'admin', 'blood_bank') NOT NULL,
+    role ENUM('donor', 'requester', 'admin', 'blood_bank', 'medical_officer') NOT NULL,
     city VARCHAR(100) DEFAULT NULL,
     pincode VARCHAR(20) DEFAULT NULL,
     account_status ENUM('active', 'inactive', 'suspended') NOT NULL DEFAULT 'active',
@@ -24,12 +24,19 @@ CREATE TABLE IF NOT EXISTS donor_details (
     donor_id BIGINT NOT NULL AUTO_INCREMENT,
     user_id BIGINT NOT NULL,
     age INT NOT NULL,
+    date_of_birth DATE NULL,
     blood_group VARCHAR(10) NOT NULL,
     last_donation_date DATE NULL,
+    verification_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    verification_remarks TEXT NULL,
+    health_questionnaire JSON NULL,
+    identity_document_path VARCHAR(255) NULL,
+    medical_certificate_path VARCHAR(255) NULL,
     availability_status ENUM('available', 'unavailable') NOT NULL DEFAULT 'available',
     eligible_status ENUM('eligible', 'ineligible') NOT NULL DEFAULT 'eligible',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    application_submitted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (donor_id),
     UNIQUE KEY uq_donor_user (user_id),
     KEY idx_donor_blood_group (blood_group),
@@ -144,3 +151,39 @@ CREATE TABLE IF NOT EXISTS device_tokens (
     UNIQUE KEY uq_device_tokens_user_token (user_id, fcm_token),
     CONSTRAINT fk_device_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+ALTER TABLE donor_details
+    ADD COLUMN IF NOT EXISTS date_of_birth DATE NULL AFTER age;
+
+ALTER TABLE donor_details
+    ADD COLUMN IF NOT EXISTS verification_status VARCHAR(20) NOT NULL DEFAULT 'accepted'
+        AFTER last_donation_date;
+
+ALTER TABLE donor_details
+    ADD COLUMN IF NOT EXISTS verification_remarks TEXT NULL AFTER verification_status;
+
+ALTER TABLE donor_details
+    ADD COLUMN IF NOT EXISTS health_questionnaire JSON NULL AFTER verification_remarks;
+
+ALTER TABLE donor_details
+    ADD COLUMN IF NOT EXISTS identity_document_path VARCHAR(255) NULL AFTER health_questionnaire;
+
+ALTER TABLE donor_details
+    ADD COLUMN IF NOT EXISTS medical_certificate_path VARCHAR(255) NULL
+        AFTER identity_document_path;
+
+ALTER TABLE donor_details
+    ADD COLUMN IF NOT EXISTS application_submitted_at DATETIME NOT NULL
+        DEFAULT CURRENT_TIMESTAMP;
+
+ALTER TABLE donor_details
+    MODIFY COLUMN verification_status VARCHAR(20) NOT NULL DEFAULT 'pending';
+
+ALTER TABLE users
+    MODIFY COLUMN role ENUM(
+        'donor',
+        'requester',
+        'admin',
+        'blood_bank',
+        'medical_officer'
+    ) NOT NULL;

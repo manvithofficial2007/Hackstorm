@@ -144,7 +144,7 @@ async function openMedicalApplication(id) {
   ];
   document.getElementById('medical-documents').innerHTML = documents.map(([type, label, exists]) =>
     exists
-      ? `<button class="btn btn-outline btn-sm" onclick="previewMedicalDocument(${Number(id)}, '${type}')">Preview ${escHtml(label)}</button>`
+      ? `<button type="button" class="btn btn-outline btn-sm" onclick="previewMedicalDocument(${Number(id)}, '${type}')">Preview ${escHtml(label)}</button>`
       : `<span class="medical-review-item">${escHtml(label)} not provided</span>`
   ).join('');
   document.getElementById('medical-application-remarks').value = application.remarks || '';

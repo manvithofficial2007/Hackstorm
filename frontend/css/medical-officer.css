@@ -33,18 +33,37 @@
 }
 .medical-review-item {
   padding: 12px;
-  border: 1px solid var(--color-border);
+  border: 1px solid #cbd5e1;
   border-radius: var(--radius-md);
   overflow-wrap: anywhere;
+  background: #fff;
+  color: #1f2937;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.55;
 }
 .medical-review-label {
   display: block;
   margin-bottom: 5px;
-  color: var(--color-text-muted);
-  font-size: 11px;
-  font-weight: 700;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 800;
   letter-spacing: .04em;
   text-transform: uppercase;
+}
+#medical-application-actions .btn {
+  min-height: 40px;
+  font-weight: 700;
+}
+#medical-application-actions .btn-danger {
+  background: #fff1f2;
+  color: #9a1020;
+  border-color: #fda4af;
+}
+#medical-application-actions .btn-outline {
+  background: #fff7ed;
+  color: #9a3412;
+  border-color: #fdba74;
 }
 #medical-application-modal .modal { max-width: 760px; max-height: 90vh; overflow-y: auto; }
 #medical-application-content { display: grid; gap: 20px; }

@@ -20,8 +20,8 @@
         BloodBridge <span class="medical-officer-badge">Medical Officer</span>
       </a>
       <div class="navbar-actions">
-        <span id="medical-officer-name" style="font-size:14px; color:var(--color-text-muted);">Verification Portal</span>
-        <button class="btn btn-ghost btn-sm" onclick="logout('medical-officer-login.html')"><i data-lucide="log-out"></i> Log Out</button>
+        <span class="dashboard-user-name" id="medical-officer-name">Verification Portal</span>
+        <button class="btn btn-ghost btn-sm btn-logout" onclick="logout('medical-officer-login.html')"><i data-lucide="log-out"></i> Log Out</button>
       </div>
     </div>
   </nav>
@@ -114,7 +114,7 @@
     <div class="modal">
       <div class="modal-header">
         <h2 class="modal-title" id="medical-application-modal-title">Donor application</h2>
-        <button class="modal-close" onclick="closeMedicalApplication()" aria-label="Close"><i data-lucide="x"></i></button>
+        <button type="button" class="modal-close" onclick="closeMedicalApplication()" aria-label="Close"><i data-lucide="x"></i></button>
       </div>
       <div class="modal-body medical-review-body">
         <div id="medical-application-loading" style="text-align:center; padding:20px;">Loading application…</div>
@@ -136,10 +136,10 @@
         </div>
       </div>
       <div class="modal-footer" id="medical-application-actions" style="display:none;">
-        <button class="btn btn-success" onclick="reviewMedicalApplication('accepted')">Accept</button>
-        <button class="btn btn-danger" onclick="reviewMedicalApplication('rejected')">Reject</button>
-        <button class="btn btn-outline" onclick="reviewMedicalApplication('defective')">Mark as Defective</button>
-        <button class="btn btn-ghost" onclick="closeMedicalApplication()">Close</button>
+        <button type="button" class="btn btn-success" onclick="reviewMedicalApplication('accepted')">Accept</button>
+        <button type="button" class="btn btn-danger" onclick="reviewMedicalApplication('rejected')">Reject</button>
+        <button type="button" class="btn btn-outline" onclick="reviewMedicalApplication('defective')">Mark as Defective</button>
+        <button type="button" class="btn btn-ghost" onclick="closeMedicalApplication()">Close</button>
       </div>
     </div>
   </div>
@@ -148,13 +148,13 @@
     <div class="modal medical-document-preview-modal">
       <div class="modal-header">
         <h2 class="modal-title" id="medical-document-preview-title">Document preview</h2>
-        <button class="modal-close" onclick="closeMedicalDocumentPreview()" aria-label="Close preview"><i data-lucide="x"></i></button>
+        <button type="button" class="modal-close" onclick="closeMedicalDocumentPreview()" aria-label="Close preview"><i data-lucide="x"></i></button>
       </div>
       <div class="modal-body">
         <div id="medical-document-preview" class="medical-document-preview" aria-live="polite"></div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-ghost" onclick="closeMedicalDocumentPreview()">Close</button>
+        <button type="button" class="btn btn-ghost" onclick="closeMedicalDocumentPreview()">Close</button>
       </div>
     </div>
   </div>

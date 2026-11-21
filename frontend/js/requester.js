@@ -134,10 +134,10 @@ function viewRequestDetails(id) {
     const donors = req.accepted_donors || (req.accepted_donor ? [req.accepted_donor] : []);
     const donorDetails = donors.length
       ? `
-        <div style="grid-column:1/-1; margin-top:8px; padding-top:12px; border-top:1px solid var(--color-border);">
+        <div class="request-details-donors">
           <strong>Matched donors</strong>
           ${donors.map((donor, index) => `
-            <div style="margin-top:10px;">
+            <div class="request-details-donor">
               <strong>Donor ${index + 1}</strong>
               <div>Name: ${escHtml(donor.name)}</div>
               <div>Blood group: ${escHtml(donor.blood_group)}</div>
@@ -147,21 +147,21 @@ function viewRequestDetails(id) {
               <div>Status: ${statusBadge(donor.status)}</div>
               <div>Accepted at: ${escHtml(formatRequestDateTime(donor.accepted_at))}</div>
               ${donor.status === 'accepted'
-                ? `<button class="btn btn-success btn-sm" id="confirm-donation-${req.id}-${donor.donor_id}" onclick="confirmDonationCompleted(${req.id}, ${donor.donor_id})" style="margin-top:8px;">Confirm donation completed</button>`
+                ? `<button type="button" class="btn btn-success btn-sm" id="confirm-donation-${req.id}-${donor.donor_id}" onclick="confirmDonationCompleted(${req.id}, ${donor.donor_id})" style="margin-top:8px;">Confirm donation completed</button>`
                 : ''}
             </div>
           `).join('')}
         </div>`
       : '';
     body.innerHTML = `
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px 24px; font-size:14px;">
-        <div><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted);">Patient</span><div style="margin-top:4px;font-weight:600;">${escHtml(req.patient)}, Age ${escHtml(req.age)}</div></div>
-        <div><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted);">Blood Group</span><div style="margin-top:4px;"><span class="blood-badge blood-badge-sm">${escHtml(req.blood_group)}</span></div></div>
-        <div><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted);">Status</span><div style="margin-top:4px;">${statusBadge(req.status)}</div></div>
-        <div><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted);">Hospital</span><div style="margin-top:4px;font-weight:600;">${escHtml(req.hospital)}</div></div>
-        <div><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted);">City</span><div style="margin-top:4px;">${escHtml(req.city || '—')}</div></div>
-        <div><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted);">Date</span><div style="margin-top:4px;">${escHtml(req.date)}</div></div>
-        <div><span style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--color-text-muted);">Urgency</span><div style="margin-top:4px;">${escHtml(req.urgency)}</div></div>
+      <div class="request-details-grid">
+        <div><span class="request-details-label">Patient</span><div class="request-details-value">${escHtml(req.patient)}, Age ${escHtml(req.age)}</div></div>
+        <div><span class="request-details-label">Blood Group</span><div class="request-details-value"><span class="blood-badge blood-badge-sm">${escHtml(req.blood_group)}</span></div></div>
+        <div><span class="request-details-label">Status</span><div class="request-details-value">${statusBadge(req.status)}</div></div>
+        <div><span class="request-details-label">Hospital</span><div class="request-details-value">${escHtml(req.hospital)}</div></div>
+        <div><span class="request-details-label">City</span><div class="request-details-value">${escHtml(req.city || '—')}</div></div>
+        <div><span class="request-details-label">Date</span><div class="request-details-value">${escHtml(req.date)}</div></div>
+        <div><span class="request-details-label">Urgency</span><div class="request-details-value">${escHtml(req.urgency)}</div></div>
         ${donorDetails}
       </div>`;
   }

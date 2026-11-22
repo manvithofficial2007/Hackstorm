@@ -48,6 +48,10 @@
     .tab-btn.active { color: var(--color-primary); border-bottom-color: var(--color-primary); }
     .tab-panel { display: none; }
     .tab-panel.active { display: block; }
+    @media (max-width: 767px) {
+      .tab-nav { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-inline: contain; }
+      .tab-btn { flex: 0 0 auto; min-height: 44px; }
+    }
   </style>
 </head>
 <body>

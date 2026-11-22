@@ -45,6 +45,8 @@
 <!-- Mobile nav overlay -->
 <div class="nav-overlay" id="nav-overlay" role="dialog" aria-label="Mobile navigation">
   <a class="nav-link" href="index.html">Home</a>
+  <a class="nav-link" data-auth-hide="true" href="blood-banks.html">Find Blood</a>
+  <a class="nav-link" data-auth-hide="true" href="donor-register.html">Become a Donor</a>
   <div class="navbar-actions" style="flex-direction:column; align-items:stretch; gap:10px; margin-top:12px;">
     <a class="nav-login btn btn-outline" href="login.html">Log In</a>
     <a class="nav-signup btn btn-primary" href="register.html">Sign Up</a>
@@ -289,16 +291,6 @@
 <script src="js/api.js"></script>
 <script src="js/auth.js"></script>
 <script>
-/* ── Hamburger ─────────────────────────── */
-const hamburger = document.getElementById('hamburger');
-const navOverlay = document.getElementById('nav-overlay');
-if (hamburger && navOverlay) {
-  hamburger.addEventListener('click', () => {
-    const isOpen = navOverlay.classList.toggle('open');
-    hamburger.setAttribute('aria-expanded', isOpen);
-  });
-}
-
 /* ── Scroll-reveal ─────────────────────── */
 const revealEls = document.querySelectorAll('.bb-reveal');
 revealEls.forEach(el => el.classList.add('bb-revealed'));

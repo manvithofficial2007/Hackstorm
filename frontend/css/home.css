@@ -478,6 +478,8 @@
   .bb-features-grid { grid-template-columns: 1fr 1fr; gap: 16px; }
   .bb-feat-card:last-child { width: calc(50% - 8px); }
   .bb-hero          { padding: 48px 0 40px; }
+  .bb-hero-title    { font-size: clamp(2.2rem, 10vw, 3rem); gap: 8px; }
+  .bb-hero-heartbeat { width: 44px; height: auto; }
   .bb-feat-card     { padding: 24px 16px; }
   .bb-marquee-inner { font-size: 14px; }
 }
@@ -486,4 +488,6 @@
   .bb-features-grid { grid-template-columns: 1fr; }
   .bb-feat-card:last-child { width: auto; }
   .bb-footer-inner  { flex-direction: column; align-items: center; text-align: center; }
+  .bb-hero-actions { flex-direction: column; align-items: stretch; }
+  .bb-hero-actions .btn { width: 100%; justify-content: center; }
 }

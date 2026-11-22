@@ -254,10 +254,16 @@
 .panel-body.no-pad { padding: 0; }
 
 /* ── Tables ───────────────────────────────────────────────── */
-.table-wrap { overflow-x: auto; }
+.table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  -webkit-overflow-scrolling: touch;
+}
 
 table {
   width: 100%;
+  min-width: 680px;
   border-collapse: collapse;
   font-size: 14px;
 }
@@ -285,7 +291,30 @@ tbody tr:last-child td { border-bottom: none; }
 
 tbody tr:hover { background: var(--color-primary-light); }
 
-.table-actions { display: flex; gap: 8px; align-items: center; }
+.table-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+
+.sidebar-toggle {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary-dark);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.sidebar-toggle > span { flex: 1; }
+.sidebar-toggle [data-lucide],
+.sidebar-toggle svg { width: 18px; height: 18px; }
+.sidebar-toggle-chevron { transition: transform var(--transition); }
+.sidebar.is-open .sidebar-toggle-chevron { transform: rotate(180deg); }
 
 /* ── Profile card ─────────────────────────────────────────── */
 .profile-card {
@@ -501,28 +530,76 @@ tbody tr:hover { background: var(--color-primary-light); }
 .sidebar.dark .sidebar-section-label { color: var(--color-primary-dark) !important; }
 .sidebar.dark .sidebar-divider { background: #f8d7da !important; }
 
-/* ── Responsive sidebar ───────────────────────────────────── */
-@media (max-width: 900px) {
-  .dashboard-layout { grid-template-columns: 1fr; }
+/* ── Responsive dashboard layout ──────────────────────────── */
+@media (max-width: 1023px) {
+  .dashboard-layout { grid-template-columns: minmax(0, 1fr); }
   .sidebar {
     position: static;
     height: auto;
+    min-width: 0;
     border-right: none;
     border-bottom: 1px solid var(--color-border);
-    padding: 16px 0;
+    padding: 8px 0;
+    overflow: visible;
   }
-  .sidebar-nav { flex-direction: row; flex-wrap: wrap; padding: 0 16px; }
-  .sidebar-section-label { display: none; }
-  .sidebar-divider { display: none; }
-  .sidebar-link { padding: 8px 12px; font-size: 13px; }
-  .sidebar-link .link-text { display: none; }
-  .dash-main { padding: 20px 16px; }
+  .sidebar-toggle { display: flex; }
+  .sidebar-collapsible .sidebar-nav {
+    display: none;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 8px 12px 12px;
+  }
+  .sidebar-collapsible.is-open .sidebar-nav { display: flex; }
+  .sidebar-section-label { display: block; padding: 12px 14px 4px; }
+  .sidebar-divider { display: block; }
+  .sidebar-link { min-height: 44px; padding: 10px 14px; font-size: 14px; }
+  .sidebar-link .link-text { display: inline; }
+  .dash-main { padding: 24px; }
+  .stat-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
-@media (max-width: 600px) {
-  .stat-cards { grid-template-columns: 1fr 1fr; }
-  .request-cards-grid { grid-template-columns: 1fr; }
-  .profile-card { flex-direction: column; align-items: flex-start; }
-  .application-status-card { align-items: flex-start; flex-direction: column; }
-  .application-status-card .btn { justify-content: center; width: 100%; }
+@media (max-width: 767px) {
+  .dash-main { padding: 20px 16px; }
+  .dash-topbar { align-items: stretch; flex-direction: column; gap: 12px; }
+  .dash-topbar > .btn { width: 100%; }
+  .dash-title { font-size: clamp(20px, 6vw, 24px); overflow-wrap: anywhere; }
+  .dash-subtitle { overflow-wrap: anywhere; }
+
+  .stat-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .stat-card { min-width: 0; padding: 16px 14px; }
+  .stat-card-label { font-size: 10px; overflow-wrap: anywhere; }
+  .stat-card-value { font-size: clamp(1.5rem, 7vw, 2rem); }
+
+  .panel { min-width: 0; }
+  .panel-header { align-items: stretch; flex-direction: column; padding: 16px; }
+  .panel-header > * { max-width: 100%; }
+  .panel-header .form-control { width: 100% !important; min-width: 0; }
+  .panel-body { padding: 18px 16px; }
+  .panel-body.no-pad { padding: 0; }
+  .table-wrap { width: 100%; }
+  table { min-width: 680px; }
+  thead th, tbody td { padding: 11px 12px; }
+  .table-actions { align-items: stretch; }
+
+  .request-details-grid { grid-template-columns: 1fr; gap: 12px; }
+  .request-details-donors { grid-column: auto; }
+  .profile-card { flex-direction: column; align-items: flex-start; gap: 16px; padding: 20px; }
+  .profile-info { min-width: 0; width: 100%; }
+  .application-status-card { align-items: stretch; flex-direction: column; padding: 18px; }
+  .application-status-card .btn { width: 100%; }
+  .request-cards-grid { grid-template-columns: minmax(0, 1fr); }
+  .request-card { min-width: 0; padding: 16px; }
+  .request-info-row { align-items: flex-start; overflow-wrap: anywhere; }
+  .request-card-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .request-card-actions .btn { min-width: 0; padding-inline: 10px; }
+  .bank-selector-wrap { align-items: stretch; flex-direction: column; padding: 14px; }
+  .bank-selector-wrap select { width: 100%; min-width: 0; }
+}
+
+@media (max-width: 380px) {
+  .dash-main { padding: 16px 12px; }
+  .stat-cards { gap: 8px; }
+  .stat-card { padding: 14px 10px; }
+  .panel-header { padding: 14px 12px; }
+  .request-details-donor { overflow-wrap: anywhere; }
 }

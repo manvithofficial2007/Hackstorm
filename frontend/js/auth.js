@@ -429,11 +429,63 @@ function initHamburger() {
   const btn     = document.getElementById('hamburger');
   const overlay = document.getElementById('nav-overlay');
   if (!btn || !overlay) return;
-  btn.addEventListener('click', () => overlay.classList.toggle('open'));
-  // Close when any nav link inside overlay is clicked
-  overlay.querySelectorAll('a').forEach(a => {
-    a.addEventListener('click', () => overlay.classList.remove('open'));
+  const setOpen = isOpen => {
+    overlay.classList.toggle('open', isOpen);
+    btn.setAttribute('aria-expanded', String(isOpen));
+    btn.setAttribute('aria-label', isOpen ? 'Close menu' : 'Open menu');
+  };
+  btn.setAttribute('aria-expanded', 'false');
+  btn.addEventListener('click', () => setOpen(!overlay.classList.contains('open')));
+  overlay.querySelectorAll('a, button').forEach(link => {
+    link.addEventListener('click', () => setOpen(false));
   });
+  overlay.addEventListener('click', event => {
+    if (event.target === overlay) setOpen(false);
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && overlay.classList.contains('open')) {
+      setOpen(false);
+      btn.focus();
+    }
+  });
+}
+
+function initSidebarToggle() {
+  document.querySelectorAll('.sidebar').forEach((sidebar, index) => {
+    const nav = sidebar.querySelector('.sidebar-nav');
+    if (!nav || sidebar.querySelector('.sidebar-toggle')) return;
+
+    if (!nav.id) nav.id = `sidebar-nav-${index + 1}`;
+    sidebar.classList.add('sidebar-collapsible');
+
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'sidebar-toggle';
+    toggle.setAttribute('aria-controls', nav.id);
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.innerHTML = '<i data-lucide="menu"></i><span>Dashboard menu</span><i class="sidebar-toggle-chevron" data-lucide="chevron-down"></i>';
+
+    const setOpen = isOpen => {
+      sidebar.classList.toggle('is-open', isOpen);
+      toggle.setAttribute('aria-expanded', String(isOpen));
+      toggle.querySelector('span').textContent = isOpen ? 'Close menu' : 'Dashboard menu';
+    };
+
+    toggle.addEventListener('click', () => {
+      setOpen(!sidebar.classList.contains('is-open'));
+    });
+    nav.addEventListener('click', event => {
+      if (event.target.closest('a')) setOpen(false);
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && sidebar.classList.contains('is-open')) {
+        setOpen(false);
+        toggle.focus();
+      }
+    });
+    sidebar.insertBefore(toggle, nav);
+  });
+  refreshLucideIcons();
 }
 
 // ---------------------------------------------------------------------------
@@ -444,6 +496,7 @@ document.addEventListener('DOMContentLoaded', () => {
   refreshLucideIcons();
   updateNavbarAuth();
   initHamburger();
+  initSidebarToggle();
   initPasswordToggle('login-password', 'toggle-login-pwd');
   initPasswordToggle('reg-password', 'toggle-reg-pwd');
   initPasswordToggle('reg-confirm', 'toggle-reg-confirm');

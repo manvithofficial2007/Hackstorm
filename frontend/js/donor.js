@@ -528,8 +528,7 @@ async function loadIncomingRequests(silent = false) {
   }
 
   _incomingRequests = result.data.filter(request =>
-    (request.city || '').trim().toLowerCase() === _donorCity &&
-    !getDeclinedRequestIds().includes(String(request.id))
+    (request.city || '').trim().toLowerCase() === _donorCity
   );
   if (statPend) statPend.textContent = _incomingRequests.length;
 
@@ -578,24 +577,19 @@ function renderIncomingCard(req) {
     </div>`;
 }
 
-function getDeclinedRequestIds() {
-  const user = typeof getCurrentUser === 'function' ? getCurrentUser() : null;
-  const userKey = user?.id || user?.email || 'donor';
-  try {
-    return JSON.parse(sessionStorage.getItem(`bb_declined_requests_${userKey}`) || '[]');
-  } catch {
-    return [];
+async function declineRequest(requestId) {
+  const btn = document.getElementById(`decline-btn-${requestId}`);
+  if (!btn || btn.disabled) return;
+  const restore = setButtonLoading(btn, 'Declining…');
+  const result = await apiRespondToRequest(requestId, 'declined');
+  restore();
+
+  if (!result.ok) {
+    showToast(result.data?.message || 'Failed to decline request.', 'error');
+    return;
   }
-}
 
-function declineRequest(requestId) {
-  const user = typeof getCurrentUser === 'function' ? getCurrentUser() : null;
-  const userKey = user?.id || user?.email || 'donor';
-  const declined = getDeclinedRequestIds();
   const requestKey = String(requestId);
-  if (!declined.includes(requestKey)) declined.push(requestKey);
-  sessionStorage.setItem(`bb_declined_requests_${userKey}`, JSON.stringify(declined));
-
   _incomingRequests = _incomingRequests.filter(request => String(request.id) !== requestKey);
   const grid = document.getElementById('incoming-grid');
   if (grid) grid.innerHTML = _incomingRequests.map(req => renderIncomingCard(req)).join('');
@@ -649,13 +643,16 @@ async function loadDonationHistory(silent = false) {
     return;
   }
 
-  const accepted = result.data.filter(r =>
-    ['accepted', 'completed'].includes(r.donor_status || r.status)
+  const donorRequests = result.data.filter(r =>
+    ['accepted', 'completed', 'not_eligible'].includes(r.donor_status || r.status)
   );
+  const acceptedCount = donorRequests.filter(r =>
+    ['accepted', 'completed'].includes(r.donor_status || r.status)
+  ).length;
   const statAccepted = document.getElementById('stat-accepted-req');
-  if (statAccepted) statAccepted.textContent = accepted.length;
+  if (statAccepted) statAccepted.textContent = acceptedCount;
 
-  if (!accepted.length) {
+  if (!donorRequests.length) {
     if (tbody) tbody.innerHTML = '';
     if (empty)     empty.style.display     = 'block';
     if (container) container.style.display = 'none';
@@ -665,7 +662,7 @@ async function loadDonationHistory(silent = false) {
   if (container) container.style.display = 'block';
   if (empty)     empty.style.display     = 'none';
   if (tbody) {
-    tbody.innerHTML = accepted.map(req => `
+    tbody.innerHTML = donorRequests.map(req => `
       <tr>
         <td><strong>${escHtml(req.attender?.name || 'Attender')}</strong><br/>
           <span style="font-size:12px; color:var(--color-text-muted);">Attender</span>
@@ -678,7 +675,9 @@ async function loadDonationHistory(silent = false) {
         <td>${requestStatusBadge(req.donor_status || req.status)}</td>
         <td>${(req.donor_status || req.status) === 'accepted'
           ? 'Awaiting requester confirmation'
-          : '—'}</td>
+          : (req.donor_status || req.status) === 'not_eligible'
+            ? 'Requester marked you not eligible for this request'
+            : '—'}</td>
       </tr>
     `).join('');
   }
@@ -688,6 +687,7 @@ function requestStatusBadge(status) {
   const labels = {
     accepted: '<span class="badge badge-pending">Awaiting requester</span>',
     completed: '<span class="badge badge-info">Completed</span>',
+    not_eligible: '<span class="badge badge-cancelled">Not eligible</span>',
   };
   return labels[status] || `<span class="badge">${escHtml(status)}</span>`;
 }

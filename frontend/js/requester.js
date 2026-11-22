@@ -14,6 +14,7 @@ function statusBadge(status) {
     accepted:  '<span class="badge badge-accepted">Accepted</span>',
     completed: '<span class="badge badge-accepted">Completed</span>',
     cancelled: '<span class="badge badge-cancelled">Cancelled</span>',
+    not_eligible: '<span class="badge badge-cancelled">Not eligible</span>',
   };
   return map[status] || `<span class="badge">${escHtml(status)}</span>`;
 }
@@ -23,6 +24,7 @@ let _allRequests   = [];
 let _cancelTarget  = null;
 let _currentRequest = null; // used by blood-request.html step 2
 let _detailsRequestId = null;
+const _raisingRequestIds = new Set();
 
 // ── Dashboard page ─────────────────────────────────────────
 async function initRequesterDashboard() {
@@ -98,7 +100,7 @@ function renderRequestsTable(requests) {
       <td><strong>${escHtml(req.patient)}</strong><br/><span style="font-size:12px; color:var(--color-text-muted);">Age: ${escHtml(req.age)}</span></td>
       <td><span class="blood-badge blood-badge-sm">${escHtml(req.blood_group)}</span></td>
       <td>${escHtml(req.units)} unit${Number(req.units) === 1 ? '' : 's'}<br/>
-        <span style="font-size:12px; color:var(--color-text-muted);">${escHtml(req.matched_units || 0)} / ${escHtml(req.units)} donors matched</span>
+        <span style="font-size:12px; color:var(--color-text-muted);">${escHtml(req.successful_units || 0)} / ${escHtml(req.units)} donations successful · ${escHtml(req.remaining_units ?? req.units)} remaining</span>
       </td>
       <td style="font-size:13px;">${escHtml(req.hospital)}</td>
       <td style="font-size:13px; color:var(--color-text-muted);">${escHtml(req.date)}</td>
@@ -111,6 +113,32 @@ function renderRequestsTable(requests) {
       </td>
     </tr>
   `).join('');
+}
+
+async function raiseRequestAgain(requestId, donorId) {
+  const btn = document.getElementById(`raise-again-btn-${requestId}-${donorId}`);
+  if (!btn || btn.disabled || _raisingRequestIds.has(requestId)) return;
+  _raisingRequestIds.add(requestId);
+  const restore = setButtonLoading(btn, 'Reopening…');
+  const idempotencyKey = window.crypto?.randomUUID
+    ? window.crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const result = await apiRaiseRequestAgain(requestId, donorId, idempotencyKey);
+  restore();
+  _raisingRequestIds.delete(requestId);
+
+  if (!result.ok) {
+    showToast(result.data?.message || 'Failed to raise this request again.', 'error');
+    return;
+  }
+
+  await loadRequests(true);
+  const count = Number(result.data?.notification_count || 0);
+  const emailCount = Number(result.data?.email_notifications?.sent || 0);
+  showToast(
+    `Donor marked not eligible. ${count} eligible donor(s) notified${emailCount ? `; ${emailCount} email(s) sent` : ''}.`,
+    'success'
+  );
 }
 
 function filterRequests() {
@@ -146,9 +174,14 @@ function viewRequestDetails(id) {
               <div>Contact: <a href="tel:${escHtml(donor.phone)}">${escHtml(donor.phone)}</a></div>
               <div>Status: ${statusBadge(donor.status)}</div>
               <div>Accepted at: ${escHtml(formatRequestDateTime(donor.accepted_at))}</div>
-              ${donor.status === 'accepted'
-                ? `<button type="button" class="btn btn-success btn-sm" id="confirm-donation-${req.id}-${donor.donor_id}" onclick="confirmDonationCompleted(${req.id}, ${donor.donor_id})" style="margin-top:8px;">Confirm donation completed</button>`
-                : ''}
+              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+                ${donor.status === 'accepted'
+                  ? `<button type="button" class="btn btn-success btn-sm" id="confirm-donation-${req.id}-${donor.donor_id}" onclick="confirmDonationCompleted(${req.id}, ${donor.donor_id})">Confirm donation completed</button>`
+                  : ''}
+                ${Number(req.remaining_units ?? req.units) > 0 && !['cancelled', 'completed'].includes(req.status) && donor.status === 'accepted'
+                  ? `<button type="button" class="btn btn-primary btn-sm" id="raise-again-btn-${req.id}-${donor.donor_id}" onclick="raiseRequestAgain(${req.id}, ${donor.donor_id})">Raise Request Again</button>`
+                  : ''}
+              </div>
             </div>
           `).join('')}
         </div>`

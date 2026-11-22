@@ -176,6 +176,9 @@ class DonorDetails(db.Model):
     )
 
     user = db.relationship("User", back_populates="donor")
+    request_matches = db.relationship(
+        "BloodRequestDonor", back_populates="donor"
+    )
 
 
 class RequesterDetails(db.Model):
@@ -242,11 +245,28 @@ class BloodRequestDonor(db.Model):
     )
     accepted_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     completed_at = db.Column(db.DateTime)
+    response_status = db.Column(db.String(24), nullable=False, default="accepted")
+    notified_at = db.Column(db.DateTime)
 
     request = db.relationship("BloodRequest", back_populates="donor_matches")
-    donor = db.relationship("DonorDetails", backref="request_matches")
+    donor = db.relationship("DonorDetails", back_populates="request_matches")
 
     __table_args__ = (db.Index("idx_blood_request_donors_donor", "donor_id"),)
+
+
+class BloodRequestReraise(db.Model):
+    __tablename__ = "blood_request_reraises"
+
+    reraise_id = db.Column(BigInteger, primary_key=True, autoincrement=True)
+    request_id = db.Column(
+        BigInteger, db.ForeignKey("blood_requests.request_id"), nullable=False
+    )
+    requester_user_id = db.Column(
+        BigInteger, db.ForeignKey("users.user_id"), nullable=False
+    )
+    idempotency_key = db.Column(db.String(128), nullable=False, unique=True)
+    notification_count = db.Column(db.Integer, nullable=False, default=0)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
 
 class BloodBank(db.Model):
@@ -370,6 +390,7 @@ def database_startup_check():
             + ", ".join(sorted(missing_tables))
         )
     BloodRequestDonor.__table__.create(db.engine, checkfirst=True)
+    BloodRequestReraise.__table__.create(db.engine, checkfirst=True)
     with db.engine.begin() as connection:
         connection.execute(
             text(
@@ -379,6 +400,13 @@ def database_startup_check():
                 "FROM blood_requests WHERE accepted_donor_id IS NOT NULL"
             )
         )
+    ensure_missing_columns(
+        "blood_request_donors",
+        {
+            "response_status": "VARCHAR(24) NOT NULL DEFAULT 'accepted'",
+            "notified_at": "DATETIME NULL",
+        },
+    )
     ensure_missing_columns(
         "donor_details",
         {
@@ -696,9 +724,15 @@ def serialize_user(user):
 
 
 def serialize_request(record, viewer_role=None, viewer_user_id=None):
+    match_status_by_donor_id = {
+        match.donor_id: getattr(match, "response_status", "accepted")
+        for match in record.donor_matches
+    }
     matches = [
         (match.donor, match.accepted_at, match.completed_at)
         for match in record.donor_matches
+        if getattr(match, "response_status", "accepted")
+        in {"accepted", "not_eligible"}
     ]
     matched_donor_ids = {donor.donor_id for donor, _, _ in matches}
     if (
@@ -711,8 +745,18 @@ def serialize_request(record, viewer_role=None, viewer_user_id=None):
         "id": record.request_id,
         "blood_group": record.blood_group,
         "units": record.required_units,
-        "matched_units": len(matches),
-        "remaining_units": max(record.required_units - len(matches), 0),
+        "matched_units": sum(
+            match_status_by_donor_id.get(donor.donor_id, "accepted")
+            in {"accepted", "not_eligible"}
+            or completed_at is not None
+            for donor, _, completed_at in matches
+        ),
+        "successful_units": sum(completed_at is not None for _, _, completed_at in matches),
+        "remaining_units": max(
+            record.required_units
+            - sum(completed_at is not None for _, _, completed_at in matches),
+            0,
+        ),
         "hospital": record.hospital_name,
         "city": record.city,
         "urgency": record.urgency,
@@ -753,7 +797,11 @@ def serialize_request(record, viewer_role=None, viewer_user_id=None):
                 "age": donor.age,
                 "city": donor.user.city or "",
                 "phone": donor.user.phone_number,
-                "status": "completed" if completed_at else "accepted",
+                "status": (
+                    "not_eligible"
+                    if match_status_by_donor_id.get(donor.donor_id) == "not_eligible"
+                    else "completed" if completed_at else "accepted"
+                ),
                 "accepted_at": accepted_at.isoformat(timespec="seconds") + "Z"
                 if accepted_at
                 else None,
@@ -771,6 +819,8 @@ def serialize_request(record, viewer_role=None, viewer_user_id=None):
             "phone": requester_user.phone_number,
         }
         payload["donor_status"] = "completed" if completed_at else "accepted"
+        if match_status_by_donor_id.get(donor.donor_id) == "not_eligible":
+            payload["donor_status"] = "not_eligible"
         payload["donor_accepted_at"] = (
             accepted_at.isoformat(timespec="seconds") + "Z" if accepted_at else None
         )
@@ -812,6 +862,86 @@ def donor_is_eligible(donor, today=None):
     return (today - donor.last_donation_date).days >= DONATION_INTERVAL_DAYS
 
 
+def eligible_donors_for_request(record, requester_user_id):
+    donors = (
+        db.session.query(DonorDetails, User)
+        .join(User, User.user_id == DonorDetails.user_id)
+        .filter(
+            DonorDetails.blood_group == record.blood_group,
+            DonorDetails.availability_status == "available",
+            DonorDetails.verification_status == "accepted",
+            User.account_status == "active",
+            db.func.lower(db.func.trim(User.city)) == record.city.strip().lower(),
+            User.user_id != requester_user_id,
+        )
+        .all()
+    )
+    return [
+        (donor, user)
+        for donor, user in donors
+        if donor_is_eligible(donor)
+    ]
+
+
+def notify_eligible_donors(record, requester_user_id):
+    eligible_donors = eligible_donors_for_request(record, requester_user_id)
+    existing_matches = (
+        BloodRequestDonor.query.filter_by(request_id=record.request_id)
+        .with_for_update()
+        .all()
+    )
+    matches_by_donor_id = {match.donor_id: match for match in existing_matches}
+    notified_donors = []
+    now = datetime.utcnow()
+    message = (
+        f"A {record.blood_group} blood request in {record.city} matches your donor profile."
+    )
+
+    for donor, user in eligible_donors:
+        match = matches_by_donor_id.get(donor.donor_id)
+        if match is not None and (
+            match.response_status != "pending" or match.completed_at is not None
+        ):
+            continue
+        if match is None:
+            match = BloodRequestDonor(
+                request_id=record.request_id,
+                donor_id=donor.donor_id,
+                accepted_at=now,
+                response_status="pending",
+                notified_at=now,
+            )
+            db.session.add(match)
+            matches_by_donor_id[donor.donor_id] = match
+        else:
+            match.notified_at = now
+
+        notification = (
+            Notification.query.filter_by(
+                user_id=user.user_id,
+                request_id=record.request_id,
+                notification_type="blood_request",
+            )
+            .order_by(Notification.created_at.desc())
+            .first()
+        )
+        if notification is None:
+            notification = Notification(
+                user_id=user.user_id,
+                request_id=record.request_id,
+                message=message,
+                notification_type="blood_request",
+            )
+            db.session.add(notification)
+        else:
+            notification.message = message
+            notification.is_read = False
+            notification.created_at = now
+        notified_donors.append((donor, user))
+
+    return notified_donors
+
+
 def _send_brevo_email(api_key, sender, recipient, message, timeout):
     sender_name, sender_email = parseaddr(sender)
     recipient_name, recipient_email = parseaddr(recipient)
@@ -843,9 +973,9 @@ def _send_brevo_email(api_key, sender, recipient, message, timeout):
         return response.status
 
 
-def email_matching_donors(record, requester_user_id):
+def email_matching_donors(record, requester_user_id, recipient_user_ids=None):
     try:
-        donors = (
+        query = (
             db.session.query(DonorDetails, User)
             .join(User, User.user_id == DonorDetails.user_id)
             .filter(
@@ -853,11 +983,29 @@ def email_matching_donors(record, requester_user_id):
                 DonorDetails.availability_status == "available",
                 DonorDetails.verification_status == "accepted",
                 User.account_status == "active",
-                db.func.lower(User.city) == record.city.strip().lower(),
+                db.func.lower(db.func.trim(User.city)) == record.city.strip().lower(),
                 User.user_id != requester_user_id,
+                ~DonorDetails.request_matches.any(
+                    db.and_(
+                        BloodRequestDonor.request_id == record.request_id,
+                        db.or_(
+                            BloodRequestDonor.response_status.in_(
+                                (
+                                    "accepted",
+                                    "declined",
+                                    "medically_unfit",
+                                    "not_eligible",
+                                )
+                            ),
+                            BloodRequestDonor.completed_at.isnot(None),
+                        ),
+                    )
+                ),
             )
-            .all()
         )
+        if recipient_user_ids is not None:
+            query = query.filter(User.user_id.in_(recipient_user_ids))
+        donors = query.all()
         recipients = [
             (user.user_id, user.email, user.full_name)
             for donor, user in donors
@@ -1505,7 +1653,24 @@ def donor_incoming_requests():
             blood_group=donor.blood_group,
         )
         .filter(db.func.lower(db.func.trim(BloodRequest.city)) == donor_city)
-        .filter(~BloodRequest.donor_matches.any(BloodRequestDonor.donor_id == donor.donor_id))
+        .filter(
+            ~BloodRequest.donor_matches.any(
+                db.and_(
+                    BloodRequestDonor.donor_id == donor.donor_id,
+                    db.or_(
+                        BloodRequestDonor.response_status.in_(
+                            (
+                                "accepted",
+                                "declined",
+                                "medically_unfit",
+                                "not_eligible",
+                            )
+                        ),
+                        BloodRequestDonor.completed_at.isnot(None),
+                    ),
+                )
+            )
+        )
         .order_by(BloodRequest.created_at.desc())
         .all()
     )
@@ -1565,6 +1730,8 @@ def create_blood_request():
     )
     try:
         db.session.add(record)
+        db.session.flush()
+        notified_donors = notify_eligible_donors(record, user.user_id)
         db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
@@ -1573,12 +1740,111 @@ def create_blood_request():
     serialized_request = serialize_request(
         record, viewer_role="requester", viewer_user_id=user.user_id
     )
-    email_notifications = email_matching_donors(record, user.user_id)
+    email_notifications = email_matching_donors(
+        record,
+        user.user_id,
+        [recipient.user_id for _, recipient in notified_donors],
+    )
     return jsonify(
         message="Blood request created successfully.",
         request=serialized_request,
         email_notifications=email_notifications,
     ), 201
+
+
+@app.post("/api/blood-requests/<int:request_id>/raise-again")
+@roles_required("requester")
+def raise_request_again(request_id):
+    user = current_user()
+    try:
+        donor_id = int(json_body().get("donor_id") or 0)
+    except (TypeError, ValueError):
+        return jsonify(message="Select a valid donor."), 400
+    if donor_id < 1:
+        return jsonify(message="Select the donor who cannot donate."), 400
+    idempotency_key = request.headers.get("Idempotency-Key", "").strip()
+    if not idempotency_key:
+        idempotency_key = secrets.token_urlsafe(24)
+    if len(idempotency_key) > 128:
+        return jsonify(message="The request key is too long."), 400
+
+    record = db.session.execute(
+        db.select(BloodRequest)
+        .where(BloodRequest.request_id == request_id)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if record is None:
+        return jsonify(message="Blood request not found."), 404
+    requester = RequesterDetails.query.filter_by(user_id=user.user_id).first()
+    if requester is None or requester.requester_id != record.requester_id:
+        return jsonify(message="You cannot raise this request again."), 403
+
+    existing_operation = BloodRequestReraise.query.filter_by(
+        idempotency_key=idempotency_key
+    ).first()
+    if existing_operation is not None:
+        if existing_operation.request_id != record.request_id:
+            return jsonify(message="This request key has already been used."), 409
+        return jsonify(
+            message="This request was already raised.",
+            notification_count=existing_operation.notification_count,
+            idempotent=True,
+        )
+
+    request_matches = (
+        BloodRequestDonor.query.filter_by(request_id=record.request_id)
+        .with_for_update()
+        .all()
+    )
+    donor_match = next(
+        (match for match in request_matches if match.donor_id == donor_id),
+        None,
+    )
+    if (
+        donor_match is None
+        or donor_match.response_status != "accepted"
+        or donor_match.completed_at is not None
+    ):
+        return jsonify(message="This donor is not awaiting donation completion."), 409
+    successful_units = sum(
+        match.completed_at is not None for match in request_matches
+    )
+    if record.request_status in {"cancelled", "completed"}:
+        return jsonify(message="This request is no longer active."), 409
+    if successful_units >= record.required_units:
+        return jsonify(message="This request has already been fulfilled."), 409
+
+    record.request_status = "pending"
+    donor_match.response_status = "not_eligible"
+    try:
+        notified_donors = notify_eligible_donors(record, user.user_id)
+        operation = BloodRequestReraise(
+            request_id=record.request_id,
+            requester_user_id=user.user_id,
+            idempotency_key=idempotency_key,
+            notification_count=len(notified_donors),
+        )
+        db.session.add(operation)
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Failed to raise blood request %s again", request_id)
+        return jsonify(message="Could not raise this blood request again."), 500
+
+    email_notifications = email_matching_donors(
+        record,
+        user.user_id,
+        [recipient.user_id for _, recipient in notified_donors],
+    )
+    return jsonify(
+        message="Blood request notifications reopened.",
+        request=serialize_request(
+            record, viewer_role="requester", viewer_user_id=user.user_id
+        ),
+        notification_count=len(notified_donors),
+        marked_donor_id=donor_id,
+        email_notifications=email_notifications,
+    )
 
 
 @app.get("/api/blood-requests/mine")
@@ -1652,6 +1918,68 @@ def my_requests():
     )
 
 
+@app.post("/api/blood-requests/<int:request_id>/respond")
+@roles_required("donor")
+def respond_to_request(request_id):
+    user = current_user()
+    donor = DonorDetails.query.filter_by(user_id=user.user_id).first()
+    if donor is None:
+        return jsonify(message="Donor profile not found."), 404
+    response_status = str(json_body().get("status") or "").strip().lower()
+    if response_status not in {"declined", "medically_unfit"}:
+        return jsonify(message="Select a valid request response."), 400
+
+    record = db.session.execute(
+        db.select(BloodRequest)
+        .where(BloodRequest.request_id == request_id)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if record is None:
+        return jsonify(message="Blood request not found."), 404
+    if record.request_status != "pending":
+        return jsonify(message="This request is no longer available."), 409
+    if record.blood_group != donor.blood_group or (
+        (record.city or "").strip().lower()
+        != (donor.user.city or "").strip().lower()
+    ):
+        return jsonify(message="This request does not match your donor profile."), 403
+
+    match = (
+        BloodRequestDonor.query.filter_by(
+            request_id=record.request_id, donor_id=donor.donor_id
+        )
+        .with_for_update()
+        .first()
+    )
+    if match is not None and match.response_status != "pending":
+        return jsonify(message="You have already responded to this request."), 409
+    if match is None:
+        match = BloodRequestDonor(
+            request_id=record.request_id,
+            donor_id=donor.donor_id,
+            accepted_at=datetime.utcnow(),
+            notified_at=datetime.utcnow(),
+        )
+        db.session.add(match)
+    match.response_status = response_status
+    notification = Notification.query.filter_by(
+        user_id=user.user_id,
+        request_id=record.request_id,
+        notification_type="blood_request",
+    ).first()
+    if notification is not None:
+        notification.is_read = True
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception(
+            "Failed to record donor response for blood request %s", request_id
+        )
+        return jsonify(message="Could not record your response."), 500
+    return jsonify(message="Your response was recorded.", status=response_status)
+
+
 @app.post("/api/blood-requests/<int:request_id>/accept")
 @roles_required("donor")
 def accept_request(request_id):
@@ -1683,21 +2011,30 @@ def accept_request(request_id):
         .with_for_update()
         .all()
     )
-    if any(match.donor_id == donor.donor_id for match in existing_matches):
-        return jsonify(message="You have already accepted this request."), 409
+    existing_match = next(
+        (match for match in existing_matches if match.donor_id == donor.donor_id),
+        None,
+    )
+    if existing_match is not None and existing_match.response_status != "pending":
+        return jsonify(message="You have already responded to this request."), 409
 
-    matched_units = len(existing_matches)
+    matched_units = accepted_units_in_current_round(record, existing_matches)
     if matched_units >= record.required_units:
         return jsonify(message="This request has already been filled."), 409
 
     accepted_at = datetime.utcnow()
-    match = BloodRequestDonor(
-        request_id=record.request_id,
-        donor_id=donor.donor_id,
-        accepted_at=accepted_at,
-        donor=donor,
-    )
-    db.session.add(match)
+    if existing_match is None:
+        existing_match = BloodRequestDonor(
+            request_id=record.request_id,
+            donor_id=donor.donor_id,
+            accepted_at=accepted_at,
+            response_status="accepted",
+            donor=donor,
+        )
+        db.session.add(existing_match)
+    else:
+        existing_match.response_status = "accepted"
+        existing_match.accepted_at = accepted_at
     if record.accepted_donor_id is None:
         record.accepted_donor_id = donor.donor_id
         record.accepted_at = accepted_at
@@ -1713,6 +2050,27 @@ def accept_request(request_id):
     return jsonify(
         message="Request accepted successfully.",
         request=serialize_request(record, viewer_role="donor", viewer_user_id=user.user_id),
+    )
+
+
+def accepted_units_in_current_round(record, matches):
+    successful_units = sum(match.completed_at is not None for match in matches)
+    latest_reraise = (
+        BloodRequestReraise.query.filter_by(request_id=record.request_id)
+        .order_by(BloodRequestReraise.created_at.desc())
+        .first()
+    )
+    if latest_reraise is None:
+        return sum(
+            match.response_status == "accepted" or match.completed_at is not None
+            for match in matches
+        )
+    return successful_units + sum(
+        match.response_status == "accepted"
+        and match.completed_at is None
+        and match.accepted_at is not None
+        and match.accepted_at >= latest_reraise.created_at
+        for match in matches
     )
 
 
@@ -1741,9 +2099,14 @@ def cancel_request(request_id):
     existing_matches = (
         BloodRequestDonor.query.filter_by(request_id=record.request_id)
         .with_for_update()
-        .first()
+        .all()
     )
-    if record.request_status != "pending" or existing_matches:
+    has_accepted_history = any(
+        match.response_status in {"accepted", "not_eligible"}
+        or match.completed_at is not None
+        for match in existing_matches
+    )
+    if record.request_status != "pending" or has_accepted_history:
         return jsonify(
             message="A request with an accepted donor cannot be cancelled."
         ), 409
@@ -1806,10 +2169,15 @@ def complete_request(request_id):
                 request_id=record.request_id,
                 donor_id=donor_id,
                 accepted_at=record.accepted_at or datetime.utcnow(),
+                response_status="accepted",
                 donor=donor,
             )
             db.session.add(match)
-    if match is None or match.completed_at is not None:
+    if (
+        match is None
+        or getattr(match, "response_status", "accepted") != "accepted"
+        or match.completed_at is not None
+    ):
         return jsonify(message="This donor has no pending completion for the request."), 409
 
     donor = match.donor
@@ -1831,11 +2199,10 @@ def complete_request(request_id):
         .with_for_update()
         .all()
     )
-    total_matches = len(request_matches)
-    outstanding_matches = sum(
-        match.completed_at is None for match in request_matches
+    successful_units = sum(
+        match.completed_at is not None for match in request_matches
     )
-    if total_matches >= record.required_units and outstanding_matches == 0:
+    if successful_units >= record.required_units:
         record.request_status = "completed"
     try:
         db.session.commit()

@@ -106,6 +106,226 @@ class DonorVerificationTests(unittest.TestCase):
         self.assertTrue(blood_bridge.donor_age_is_valid(64))
         self.assertFalse(blood_bridge.donor_age_is_valid(65))
 
+    def test_request_progress_counts_only_completed_donations(self):
+        donors = [
+            SimpleNamespace(
+                donor_id=donor_id,
+                user_id=donor_id,
+                blood_group="O+",
+                age=25,
+                user=SimpleNamespace(
+                    full_name=f"Donor {donor_id}",
+                    city="Delhi",
+                    phone_number=f"55500000{donor_id:02d}",
+                ),
+            )
+            for donor_id in (2, 3, 4)
+        ]
+        record = SimpleNamespace(
+            request_id=55,
+            patient_name="Patient",
+            patient_age=30,
+            required_units=3,
+            blood_group="O+",
+            hospital_name="City Hospital",
+            city="Delhi",
+            urgency="high",
+            request_status="pending",
+            accepted_donor_id=None,
+            accepted_donor=None,
+            accepted_at=None,
+            created_at=datetime(2026, 1, 1),
+            requester=SimpleNamespace(user_id=10),
+            donor_matches=[
+                SimpleNamespace(
+                    donor_id=2,
+                    donor=donors[0],
+                    accepted_at=datetime(2026, 1, 1),
+                    completed_at=None,
+                    response_status="accepted",
+                ),
+                SimpleNamespace(
+                    donor_id=3,
+                    donor=donors[1],
+                    accepted_at=datetime(2026, 1, 1),
+                    completed_at=datetime(2026, 1, 2),
+                    response_status="accepted",
+                ),
+                SimpleNamespace(
+                    donor_id=4,
+                    donor=donors[2],
+                    accepted_at=datetime(2026, 1, 1),
+                    completed_at=None,
+                    response_status="pending",
+                ),
+            ],
+        )
+
+        payload = blood_bridge.serialize_request(
+            record, viewer_role="requester", viewer_user_id=10
+        )
+
+        self.assertEqual(payload["matched_units"], 2)
+        self.assertEqual(payload["successful_units"], 1)
+        self.assertEqual(payload["remaining_units"], 2)
+        self.assertEqual(len(payload["accepted_donors"]), 2)
+
+    def test_reraised_acceptance_capacity_releases_previous_pending_acceptances(self):
+        reraised_at = datetime(2026, 1, 3)
+        query = MagicMock()
+        query.filter_by.return_value.order_by.return_value.first.return_value = (
+            SimpleNamespace(created_at=reraised_at)
+        )
+        matches = [
+            SimpleNamespace(
+                response_status="accepted",
+                completed_at=datetime(2026, 1, 2),
+                accepted_at=datetime(2026, 1, 1),
+            ),
+            SimpleNamespace(
+                response_status="accepted",
+                completed_at=None,
+                accepted_at=datetime(2026, 1, 1),
+            ),
+            SimpleNamespace(
+                response_status="accepted",
+                completed_at=None,
+                accepted_at=datetime(2026, 1, 4),
+            ),
+            SimpleNamespace(
+                response_status="pending",
+                completed_at=None,
+                accepted_at=datetime(2026, 1, 4),
+            ),
+        ]
+
+        with (
+            blood_bridge.app.app_context(),
+            patch.object(blood_bridge.BloodRequestReraise, "query", query),
+        ):
+            units = blood_bridge.accepted_units_in_current_round(
+                SimpleNamespace(request_id=55), matches
+            )
+
+        self.assertEqual(units, 2)
+
+    def test_not_eligible_status_is_visible_to_requester_and_donor(self):
+        accepted_at = datetime(2026, 1, 1)
+        donor = SimpleNamespace(
+            donor_id=2,
+            user_id=2,
+            blood_group="O+",
+            age=25,
+            user=SimpleNamespace(
+                full_name="Donor",
+                city="Delhi",
+                phone_number="5550000002",
+            ),
+        )
+        requester_user = SimpleNamespace(
+            user_id=10, full_name="Requester", phone_number="5550000010"
+        )
+        record = SimpleNamespace(
+            request_id=55,
+            patient_name="Patient",
+            patient_age=30,
+            required_units=2,
+            blood_group="O+",
+            hospital_name="City Hospital",
+            city="Delhi",
+            urgency="high",
+            request_status="pending",
+            accepted_donor_id=2,
+            accepted_donor=donor,
+            accepted_at=accepted_at,
+            created_at=accepted_at,
+            requester=SimpleNamespace(user_id=10, user=requester_user),
+            donor_matches=[
+                SimpleNamespace(
+                    donor_id=2,
+                    donor=donor,
+                    accepted_at=accepted_at,
+                    completed_at=None,
+                    response_status="not_eligible",
+                )
+            ],
+        )
+
+        requester_view = blood_bridge.serialize_request(
+            record, viewer_role="requester", viewer_user_id=10
+        )
+        donor_view = blood_bridge.serialize_request(
+            record, viewer_role="donor", viewer_user_id=2
+        )
+
+        self.assertEqual(requester_view["accepted_donors"][0]["status"], "not_eligible")
+        self.assertEqual(requester_view["successful_units"], 0)
+        self.assertEqual(donor_view["donor_status"], "not_eligible")
+
+    def test_reraise_notifications_exclude_donors_who_already_responded(self):
+        donors = [
+            (SimpleNamespace(donor_id=donor_id), SimpleNamespace(user_id=donor_id))
+            for donor_id in range(2, 8)
+        ]
+        existing_matches = [
+            SimpleNamespace(
+                donor_id=2, response_status="accepted", completed_at=None
+            ),
+            SimpleNamespace(
+                donor_id=3, response_status="declined", completed_at=None
+            ),
+            SimpleNamespace(
+                donor_id=4, response_status="medically_unfit", completed_at=None
+            ),
+            SimpleNamespace(
+                donor_id=5, response_status="accepted", completed_at=datetime(2026, 1, 2)
+            ),
+            SimpleNamespace(
+                donor_id=6,
+                response_status="pending",
+                completed_at=None,
+                notified_at=None,
+            ),
+        ]
+        association_query = MagicMock()
+        association_query.filter_by.return_value.with_for_update.return_value.all.return_value = (
+            existing_matches
+        )
+        notification_query = MagicMock()
+        notification_query.filter_by.return_value.order_by.return_value.first.return_value = (
+            None
+        )
+        added = []
+        record = SimpleNamespace(
+            request_id=55, blood_group="O+", city="Delhi"
+        )
+
+        with (
+            blood_bridge.app.app_context(),
+            patch(
+                "app.eligible_donors_for_request", return_value=donors
+            ),
+            patch.object(
+                blood_bridge.BloodRequestDonor, "query", association_query
+            ),
+            patch.object(blood_bridge.Notification, "query", notification_query),
+            patch.object(blood_bridge.db.session, "add", side_effect=added.append),
+        ):
+            notified = blood_bridge.notify_eligible_donors(record, requester_user_id=1)
+
+        self.assertEqual([user.user_id for _, user in notified], [6, 7])
+        self.assertIsNotNone(existing_matches[-1].notified_at)
+        new_matches = [
+            item
+            for item in added
+            if isinstance(item, blood_bridge.BloodRequestDonor)
+        ]
+        self.assertEqual(len(new_matches), 1)
+        self.assertEqual(new_matches[0].response_status, "pending")
+        self.assertEqual(
+            sum(isinstance(item, blood_bridge.Notification) for item in added), 2
+        )
+
     def test_phone_and_declaration_validation(self):
         self.assertTrue(blood_bridge.valid_phone_number("1234567890"))
         self.assertFalse(blood_bridge.valid_phone_number("12345"))
@@ -245,6 +465,10 @@ class DonorVerificationTests(unittest.TestCase):
         association_model = MagicMock(side_effect=create_match)
         association_model.query = association_query
         association_query.filter_by.side_effect = load_matches
+        reraise_query = MagicMock()
+        reraise_query.filter_by.return_value.order_by.return_value.first.return_value = (
+            None
+        )
 
         with (
             blood_bridge.app.app_context(),
@@ -255,6 +479,7 @@ class DonorVerificationTests(unittest.TestCase):
             patch.object(blood_bridge.db.session, "commit"),
             patch.object(blood_bridge.db.session, "rollback"),
             patch.object(blood_bridge, "BloodRequestDonor", association_model),
+            patch.object(blood_bridge.BloodRequestReraise, "query", reraise_query),
         ):
             for donor_id in (2, 3, 4):
                 donor_user = SimpleNamespace(

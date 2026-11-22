@@ -94,11 +94,34 @@ CREATE TABLE IF NOT EXISTS blood_request_donors (
     donor_id BIGINT NOT NULL,
     accepted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     completed_at DATETIME NULL,
+    response_status VARCHAR(24) NOT NULL DEFAULT 'accepted',
+    notified_at DATETIME NULL,
     PRIMARY KEY (request_id, donor_id),
     KEY idx_blood_request_donors_donor (donor_id),
     CONSTRAINT fk_request_donor_match_request FOREIGN KEY (request_id) REFERENCES blood_requests(request_id) ON DELETE CASCADE,
     CONSTRAINT fk_request_donor_match_donor FOREIGN KEY (donor_id) REFERENCES donor_details(donor_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS blood_request_reraises (
+    reraise_id BIGINT NOT NULL AUTO_INCREMENT,
+    request_id BIGINT NOT NULL,
+    requester_user_id BIGINT NOT NULL,
+    idempotency_key VARCHAR(128) NOT NULL,
+    notification_count INT NOT NULL DEFAULT 0,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (reraise_id),
+    UNIQUE KEY uq_blood_request_reraise_key (idempotency_key),
+    KEY idx_blood_request_reraises_request (request_id),
+    CONSTRAINT fk_blood_request_reraise_request FOREIGN KEY (request_id) REFERENCES blood_requests(request_id) ON DELETE CASCADE,
+    CONSTRAINT fk_blood_request_reraise_user FOREIGN KEY (requester_user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    CONSTRAINT chk_blood_request_reraise_count CHECK (notification_count >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+ALTER TABLE blood_request_donors
+    ADD COLUMN IF NOT EXISTS response_status VARCHAR(24) NOT NULL DEFAULT 'accepted';
+
+ALTER TABLE blood_request_donors
+    ADD COLUMN IF NOT EXISTS notified_at DATETIME NULL;
 
 CREATE TABLE IF NOT EXISTS blood_banks (
     blood_bank_id BIGINT NOT NULL AUTO_INCREMENT,

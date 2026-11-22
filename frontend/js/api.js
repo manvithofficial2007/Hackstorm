@@ -187,6 +187,10 @@ async function apiAcceptRequest(requestId) {
   return apiPost(`/blood-requests/${requestId}/accept`, {});
 }
 
+async function apiRespondToRequest(requestId, status) {
+  return apiPost(`/blood-requests/${requestId}/respond`, { status });
+}
+
 async function apiCompleteRequest(requestId, donorId) {
   return apiPatch(`/blood-requests/${requestId}/complete`, { donor_id: donorId });
 }
@@ -203,6 +207,14 @@ async function apiSubmitBloodRequest(payload) {
 
 async function apiCancelRequest(requestId) {
   return apiPatch(`/blood-requests/${requestId}/cancel`, {});
+}
+
+async function apiRaiseRequestAgain(requestId, donorId, idempotencyKey) {
+  return apiFetch(`/blood-requests/${requestId}/raise-again`, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
+    body: JSON.stringify({ donor_id: donorId }),
+  });
 }
 
 /* Blood Banks */

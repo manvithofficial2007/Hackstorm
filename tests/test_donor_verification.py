@@ -25,6 +25,51 @@ class DonorVerificationTests(unittest.TestCase):
     def auth_headers(self, token):
         return {"Authorization": f"Bearer {token}"}
 
+    def test_incoming_requests_excludes_requests_created_before_donor_registration(self):
+        registered_at = datetime(2026, 1, 2, 12, 0)
+        donor = SimpleNamespace(
+            user_id=2,
+            donor_id=20,
+            blood_group="O+",
+            availability_status="available",
+            verification_status="accepted",
+            created_at=registered_at,
+            user=SimpleNamespace(city="Delhi"),
+        )
+        user = SimpleNamespace(
+            user_id=2,
+            role="donor",
+            account_status="active",
+            donor=donor,
+        )
+        donor_query = MagicMock()
+        donor_query.filter_by.return_value.first.return_value = donor
+        request_query = MagicMock()
+        request_query.filter_by.return_value = request_query
+        request_query.filter.return_value = request_query
+        request_query.order_by.return_value.all.return_value = []
+
+        with blood_bridge.app.app_context():
+            with (
+                patch.object(blood_bridge.db.session, "get", return_value=user),
+                patch.object(blood_bridge.DonorDetails, "query", donor_query),
+                patch.object(blood_bridge.BloodRequest, "query", request_query),
+                patch("app.donor_is_eligible", return_value=True),
+            ):
+                response = self.client.get(
+                    "/api/donors/incoming-requests",
+                    headers=self.auth_headers(self.donor_token),
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json, [])
+        registration_cutoff = next(
+            criterion
+            for (criterion,), _kwargs in request_query.filter.call_args_list
+            if "blood_requests.created_at >" in str(criterion)
+        )
+        self.assertIn(registered_at, registration_cutoff.compile().params.values())
+
     def test_startup_adds_missing_registration_columns_idempotently(self):
         inspector = MagicMock()
         inspector.get_columns.return_value = [{"name": "health_questionnaire"}]

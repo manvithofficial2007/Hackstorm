@@ -225,11 +225,9 @@ async function updateNavbarAuth() {
   });
   document.querySelectorAll('[data-role-action]').forEach(link => {
     const targetRole = link.dataset.roleAction;
-    const canRegisterOppositeRole =
-      ['requester', 'donor'].includes(activeRole) &&
-      targetRole !== activeRole &&
-      !roles.includes(targetRole);
-    link.style.display = canRegisterOppositeRole ? '' : 'none';
+    const canRegisterDonor =
+      targetRole === 'donor' && activeRole !== 'donor' && !roles.includes('donor');
+    link.style.display = canRegisterDonor ? '' : 'none';
   });
 }
 
@@ -243,32 +241,11 @@ function showLoggedOutNavbar() {
 
 function getDashboardUrl(role) {
   const dashboards = {
-    requester: 'requester-dashboard.html',
     donor: 'donor-dashboard.html',
     admin: 'admin-dashboard.html',
     medical_officer: 'medical-officer-dashboard.html',
-    blood_bank: 'blood-bank-dashboard.html',
   };
   return dashboards[role] || 'index.html';
-}
-
-function handleHomeRequestBloodClick(event) {
-  event.preventDefault();
-  const loginUrl = 'login.html?role=requester&next=blood-request.html';
-  const user = getCurrentUser();
-
-  if (!isLoggedIn()) {
-    window.location.href = loginUrl;
-    return;
-  }
-
-  if (user?.role === 'requester') {
-    window.location.href = 'blood-request.html';
-    return;
-  }
-
-  clearSession();
-  window.location.href = loginUrl;
 }
 
 // ---------------------------------------------------------------------------
@@ -348,16 +325,10 @@ async function handleLoginSubmit(e) {
 
   const role = sessionUser.role;
   setTimeout(() => {
-    const nextPage = new URLSearchParams(window.location.search).get('next');
-    if (role === 'requester' && nextPage === 'blood-request.html') {
-      window.location.href = nextPage;
-      return;
-    }
     if (role === 'donor')           window.location.href = 'donor-dashboard.html';
     else if (role === 'admin')      window.location.href = 'admin-dashboard.html';
     else if (role === 'medical_officer') window.location.href = 'medical-officer-dashboard.html';
-    else if (role === 'blood_bank') window.location.href = 'blood-bank-dashboard.html';
-    else                            window.location.href = 'requester-dashboard.html';
+    else                            window.location.href = 'index.html';
   }, 500);
 }
 
@@ -503,11 +474,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const loginRole = document.getElementById('login-role');
   const requestedRole = new URLSearchParams(window.location.search).get('role');
-  if (loginRole && ['requester', 'donor'].includes(requestedRole)) {
+  if (loginRole && requestedRole === 'donor') {
     loginRole.value = requestedRole;
   }
 
   const loginForm = document.getElementById('login-form');
   if (loginForm) loginForm.addEventListener('submit', handleLoginSubmit);
-  // register-form submit is handled inline in register.html (role-aware)
+  // Donor applications are handled on donor-register.html.
 });

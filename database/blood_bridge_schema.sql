@@ -62,14 +62,23 @@ CREATE TABLE IF NOT EXISTS requester_details (
 
 CREATE TABLE IF NOT EXISTS blood_requests (
     request_id BIGINT NOT NULL AUTO_INCREMENT,
-    requester_id BIGINT NOT NULL,
+    requester_id BIGINT NULL,
+    public_id VARCHAR(43) NULL,
     patient_name VARCHAR(150) NOT NULL,
     patient_age INT NOT NULL,
+    patient_gender VARCHAR(32) DEFAULT NULL,
     blood_group VARCHAR(10) NOT NULL,
     required_units INT NOT NULL,
+    required_by DATE DEFAULT NULL,
     hospital_name VARCHAR(200) NOT NULL,
+    hospital_address VARCHAR(255) DEFAULT NULL,
     city VARCHAR(100) NOT NULL,
     pincode VARCHAR(20) DEFAULT NULL,
+    attender_name VARCHAR(150) DEFAULT NULL,
+    attender_phone VARCHAR(20) DEFAULT NULL,
+    attender_email VARCHAR(254) DEFAULT NULL,
+    purpose VARCHAR(64) DEFAULT NULL,
+    notes TEXT DEFAULT NULL,
     urgency ENUM('low', 'medium', 'high') NOT NULL DEFAULT 'medium',
     request_status ENUM('pending', 'accepted', 'completed', 'cancelled') NOT NULL DEFAULT 'pending',
     accepted_donor_id BIGINT NULL,
@@ -77,6 +86,7 @@ CREATE TABLE IF NOT EXISTS blood_requests (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (request_id),
+    UNIQUE KEY uq_blood_requests_public_id (public_id),
     KEY idx_blood_requests_status (request_status),
     KEY idx_blood_requests_city (city),
     KEY idx_blood_requests_group (blood_group),
@@ -96,10 +106,34 @@ CREATE TABLE IF NOT EXISTS blood_request_donors (
     completed_at DATETIME NULL,
     response_status VARCHAR(24) NOT NULL DEFAULT 'accepted',
     notified_at DATETIME NULL,
+    acceptance_email_sent_at DATETIME NULL,
     PRIMARY KEY (request_id, donor_id),
     KEY idx_blood_request_donors_donor (donor_id),
     CONSTRAINT fk_request_donor_match_request FOREIGN KEY (request_id) REFERENCES blood_requests(request_id) ON DELETE CASCADE,
     CONSTRAINT fk_request_donor_match_donor FOREIGN KEY (donor_id) REFERENCES donor_details(donor_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS public_request_rate_limits (
+    client_key VARCHAR(64) NOT NULL,
+    window_start DATETIME NOT NULL,
+    request_count INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (client_key, window_start),
+    KEY idx_public_request_rate_limits_window (window_start)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS blood_request_email_otps (
+    email VARCHAR(254) NOT NULL,
+    challenge_id VARCHAR(43) NOT NULL,
+    code_hash CHAR(64) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    attempt_count INT NOT NULL DEFAULT 0,
+    last_sent_at DATETIME NOT NULL,
+    verified_at DATETIME NULL,
+    consumed_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (email),
+    UNIQUE KEY uq_blood_request_email_otps_challenge (challenge_id),
+    KEY idx_blood_request_email_otps_expiry (expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS blood_request_reraises (
@@ -122,6 +156,55 @@ ALTER TABLE blood_request_donors
 
 ALTER TABLE blood_request_donors
     ADD COLUMN IF NOT EXISTS notified_at DATETIME NULL;
+
+ALTER TABLE blood_request_donors
+    ADD COLUMN IF NOT EXISTS acceptance_email_sent_at DATETIME NULL;
+
+ALTER TABLE blood_requests
+    ADD COLUMN IF NOT EXISTS public_id VARCHAR(43) NULL;
+
+ALTER TABLE blood_requests
+    ADD COLUMN IF NOT EXISTS patient_gender VARCHAR(32) NULL;
+
+ALTER TABLE blood_requests
+    ADD COLUMN IF NOT EXISTS required_by DATE NULL;
+
+ALTER TABLE blood_requests
+    ADD COLUMN IF NOT EXISTS hospital_address VARCHAR(255) NULL;
+
+ALTER TABLE blood_requests
+    ADD COLUMN IF NOT EXISTS attender_name VARCHAR(150) NULL;
+
+ALTER TABLE blood_requests
+    ADD COLUMN IF NOT EXISTS attender_phone VARCHAR(20) NULL;
+
+ALTER TABLE blood_requests
+    ADD COLUMN IF NOT EXISTS attender_email VARCHAR(254) NULL;
+
+ALTER TABLE blood_requests
+    ADD COLUMN IF NOT EXISTS purpose VARCHAR(64) NULL;
+
+ALTER TABLE blood_requests
+    ADD COLUMN IF NOT EXISTS notes TEXT NULL;
+
+ALTER TABLE blood_requests
+    MODIFY COLUMN requester_id BIGINT NULL;
+
+SET @public_id_index_exists = (
+    SELECT COUNT(1)
+    FROM information_schema.statistics
+    WHERE table_schema = DATABASE()
+      AND table_name = 'blood_requests'
+      AND index_name = 'uq_blood_requests_public_id'
+);
+SET @public_id_index_sql = IF(
+    @public_id_index_exists = 0,
+    'CREATE UNIQUE INDEX uq_blood_requests_public_id ON blood_requests (public_id)',
+    'SELECT 1'
+);
+PREPARE public_id_index_stmt FROM @public_id_index_sql;
+EXECUTE public_id_index_stmt;
+DEALLOCATE PREPARE public_id_index_stmt;
 
 CREATE TABLE IF NOT EXISTS blood_banks (
     blood_bank_id BIGINT NOT NULL AUTO_INCREMENT,

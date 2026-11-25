@@ -12,7 +12,9 @@ function statusBadge(status) {
   const map = {
     pending:   '<span class="badge badge-pending">Pending</span>',
     accepted:  '<span class="badge badge-accepted">Accepted</span>',
+    completed: '<span class="badge badge-accepted">Completed</span>',
     cancelled: '<span class="badge badge-cancelled">Cancelled</span>',
+    not_donated: '<span class="badge badge-cancelled">Not donated</span>',
   };
   return map[status] || `<span class="badge">${escHtml(status)}</span>`;
 }
@@ -113,11 +115,6 @@ function renderDonorsTable(donors) {
       <td>${escHtml(d.city || '—')}</td>
       <td><span class="badge ${d.available ? 'badge-accepted' : 'badge-cancelled'}">${d.available ? 'Available' : 'Unavailable'}</span></td>
       <td>${escHtml(d.total_donations ?? 0)}</td>
-      <td>
-        <div class="table-actions">
-          <button class="btn btn-ghost btn-sm" onclick="viewDonor(${d.id})">View</button>
-        </div>
-      </td>
     </tr>
   `).join('');
 }
@@ -128,10 +125,6 @@ function filterDonorsTable() {
     d.name.toLowerCase().includes(q) || d.blood_group.toLowerCase().includes(q)
   );
   renderDonorsTable(filtered);
-}
-
-function viewDonor(id) {
-  showToast('Donor detail view will be available via backend API.', 'warning');
 }
 
 // ── Requesters tab ─────────────────────────────────────────
@@ -202,8 +195,162 @@ function renderAdminRequests() {
       <td style="font-size:13px;">${escHtml(req.hospital)}</td>
       <td style="font-size:13px; color:var(--color-text-muted);">${escHtml(req.date)}</td>
       <td>${statusBadge(req.status)}</td>
+      <td>
+        <div class="table-actions">
+          <button class="btn btn-ghost btn-sm" onclick="openAdminRequestDetails(${Number(req.id)})">View</button>
+        </div>
+      </td>
     </tr>
   `).join('');
+}
+
+function openAdminRequestDetails(requestId) {
+  const req = _adminRequests.find(request => Number(request.id) === Number(requestId));
+  if (!req) {
+    showToast('Blood request details could not be found.', 'error');
+    return;
+  }
+
+  const attender = req.attender || req.requester || {};
+  const phone = String(attender.phone || '').trim();
+  const email = String(attender.email || '').trim();
+  const acceptedDonors = Array.isArray(req.accepted_donors)
+    ? req.accepted_donors
+    : [];
+  const requestIsActive = ['pending', 'accepted'].includes(req.status);
+  const donorRows = acceptedDonors.length
+    ? acceptedDonors.map(donor => {
+        const donorStatus = donor.status || 'accepted';
+        const canConfirm = requestIsActive && donorStatus === 'accepted';
+        const completionAction = canConfirm
+          ? `<div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button class="btn btn-primary btn-sm" onclick="confirmAcceptedDonorCompletion(${Number(req.id)}, ${Number(donor.donor_id)}, this)">Confirm donation complete</button>
+              <button class="btn btn-ghost btn-sm" onclick="markAcceptedDonorNotDonated(${Number(req.id)}, ${Number(donor.donor_id)}, this)">Not donated</button>
+            </div>`
+          : '';
+        return `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:16px; padding:14px 0; border-top:1px solid var(--color-border);">
+            <div>
+              <strong>${escHtml(donor.name || 'Donor')}</strong>
+              <div style="font-size:13px; color:var(--color-text-muted); margin-top:4px;">
+                Blood group: ${escHtml(donor.blood_group || '—')}
+                ${donor.phone ? ` · Phone: ${escHtml(donor.phone)}` : ''}
+              </div>
+              <div style="margin-top:6px;">${statusBadge(donorStatus)}</div>
+            </div>
+            ${completionAction}
+          </div>
+        `;
+      }).join('')
+    : '<p style="color:var(--color-text-muted);">No donors have accepted this request yet.</p>';
+
+  document.getElementById('admin-request-modal-title').textContent =
+    `Request #${req.id} details`;
+  document.getElementById('admin-request-modal-body').innerHTML = `
+    <section>
+      <h3 style="margin:0 0 10px; color:var(--color-text);">Attender to contact</h3>
+      <p style="margin:4px 0;"><strong>Name:</strong> ${escHtml(attender.name || 'Not provided')}</p>
+      <p style="margin:4px 0;"><strong>Phone:</strong> ${
+        phone
+          ? `<a href="tel:${encodeURIComponent(phone)}">${escHtml(phone)}</a>`
+          : 'Not provided'
+      }</p>
+      <p style="margin:4px 0;"><strong>Email:</strong> ${escHtml(email || 'Not provided')}</p>
+    </section>
+    <section style="margin-top:20px;">
+      <h3 style="margin:0 0 10px; color:var(--color-text);">Request details</h3>
+      <p style="margin:4px 0;"><strong>Patient:</strong> ${escHtml(req.patient || '—')}</p>
+      <p style="margin:4px 0;"><strong>Blood group:</strong> ${escHtml(req.blood_group || '—')}</p>
+      <p style="margin:4px 0;"><strong>Units required:</strong> ${escHtml(req.units ?? '—')}</p>
+      <p style="margin:4px 0;"><strong>Hospital:</strong> ${escHtml(req.hospital || '—')}</p>
+      <p style="margin:4px 0;"><strong>City:</strong> ${escHtml(req.city || '—')}</p>
+    </section>
+    <section style="margin-top:20px;">
+      <h3 style="margin:0 0 10px; color:var(--color-text);">Donor responses</h3>
+      ${donorRows}
+    </section>
+  `;
+  document.getElementById('admin-request-modal').classList.add('open');
+}
+
+function closeAdminRequestModal() {
+  document.getElementById('admin-request-modal').classList.remove('open');
+}
+
+async function confirmAcceptedDonorCompletion(requestId, donorId, button) {
+  const req = _adminRequests.find(request => Number(request.id) === Number(requestId));
+  const donor = req?.accepted_donors?.find(
+    acceptedDonor => Number(acceptedDonor.donor_id) === Number(donorId)
+  );
+  if (!req || !donor || donor.status !== 'accepted') {
+    showToast('This donor does not have a pending completion for the request.', 'error');
+    return;
+  }
+
+  const confirmed = window.confirm(
+    `Have you contacted the attender and verified ${donor.name}'s donation? ` +
+    'Confirm completion for this donor only.'
+  );
+  if (!confirmed) return;
+
+  button.disabled = true;
+  const result = await apiCompleteRequest(requestId, donorId);
+  if (!result.ok) {
+    button.disabled = false;
+    showToast(result.data?.message || 'Could not confirm this donation.', 'error');
+    return;
+  }
+
+  if (!result.data?.request) {
+    button.disabled = false;
+    showToast('Donation completion was saved, but request details could not be refreshed.', 'error');
+    return;
+  }
+
+  _adminRequests = _adminRequests.map(request =>
+    Number(request.id) === Number(requestId) ? result.data.request : request
+  );
+  renderAdminRequests();
+  openAdminRequestDetails(requestId);
+  showToast(`Donation completion confirmed for ${donor.name}.`, 'success');
+}
+
+async function markAcceptedDonorNotDonated(requestId, donorId, button) {
+  const req = _adminRequests.find(request => Number(request.id) === Number(requestId));
+  const donor = req?.accepted_donors?.find(
+    acceptedDonor => Number(acceptedDonor.donor_id) === Number(donorId)
+  );
+  if (!req || !donor || donor.status !== 'accepted') {
+    showToast('This donor does not have a pending completion for the request.', 'error');
+    return;
+  }
+
+  const confirmed = window.confirm(
+    `Have you contacted the attender and confirmed that ${donor.name} did not donate? ` +
+    'This releases the donor and leaves the request pending. No new donor notifications will be sent.'
+  );
+  if (!confirmed) return;
+
+  button.disabled = true;
+  const result = await apiMarkDonorNotDonated(requestId, donorId);
+  if (!result.ok) {
+    button.disabled = false;
+    showToast(result.data?.message || 'Could not update this donor status.', 'error');
+    return;
+  }
+
+  if (!result.data?.request) {
+    button.disabled = false;
+    showToast('Donor status was updated, but request details could not be refreshed.', 'error');
+    return;
+  }
+
+  _adminRequests = _adminRequests.map(request =>
+    Number(request.id) === Number(requestId) ? result.data.request : request
+  );
+  renderAdminRequests();
+  openAdminRequestDetails(requestId);
+  showToast(`${donor.name} was marked as not donated. The request remains pending.`, 'success');
 }
 
 // ── Blood banks tab ────────────────────────────────────────
@@ -248,9 +395,6 @@ function openAddBankModal() {
   document.getElementById('bank-city').value        = '';
   document.getElementById('bank-contact').value     = '';
   document.getElementById('bank-email').value       = '';
-  document.getElementById('bank-password').value    = '';
-  // Show credentials section for new banks
-  document.getElementById('bank-credentials-section').style.display = '';
   document.getElementById('save-bank-btn').textContent = 'Create Blood Bank';
   document.getElementById('bank-modal').classList.add('open');
 }
@@ -265,8 +409,6 @@ function openEditBankModal(id) {
   document.getElementById('bank-city').value        = bank.city || '';
   document.getElementById('bank-contact').value     = bank.contact;
   document.getElementById('bank-email').value       = bank.email;
-  // Hide credentials section when editing
-  document.getElementById('bank-credentials-section').style.display = 'none';
   document.getElementById('save-bank-btn').textContent = 'Save Changes';
   document.getElementById('bank-modal').classList.add('open');
 }
@@ -274,14 +416,6 @@ function openEditBankModal(id) {
 function closeBankModal() {
   document.getElementById('bank-modal').classList.remove('open');
   _editingBankId = null;
-}
-
-/** Generate a random strong password and fill the field */
-function genPassword() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789@#$!';
-  let pwd = '';
-  for (let i = 0; i < 12; i++) pwd += chars[Math.floor(Math.random() * chars.length)];
-  document.getElementById('bank-password').value = pwd;
 }
 
 async function saveBloodBank() {
@@ -322,51 +456,19 @@ async function saveBloodBank() {
     return;
   }
 
-  // ── ADDING: validate credentials too ──
-  const password = document.getElementById('bank-password').value;
-
-  if (!password || password.length < 8) { showFieldError('bank-password', 'Password must be at least 8 characters.'); valid = false; }
   if (!valid) return;
 
   const btn     = document.getElementById('save-bank-btn');
-  const restore = setButtonLoading(btn, 'Creating…');
+  const restore = setButtonLoading(btn, 'Saving…');
 
-  const result = await apiRegisterBloodBank({
-    name, email, password,
-    address, city, contact,
-  });
+  const result = await apiAddBloodBank({ name, email, address, city, contact });
   restore();
 
-  if (!result.ok) {
-    showToast(result.error || 'Failed to create blood bank.', 'error');
-    return;
-  }
+  if (!result.ok) { showToast(result.data?.message || 'Failed to create blood bank.', 'error'); return; }
 
   closeBankModal();
   loadBanksTab();
-
-  // Show credentials modal
-  document.getElementById('cred-bank-name').textContent = name;
-  document.getElementById('cred-email').textContent     = email;
-  document.getElementById('cred-password').textContent  = password;
-  document.getElementById('cred-modal').classList.add('open');
-}
-
-// ── Credentials modal ──────────────────────────────────────
-function closeCredModal() {
-  document.getElementById('cred-modal').classList.remove('open');
-}
-
-function copyCredentials() {
-  const bankName = document.getElementById('cred-bank-name').textContent;
-  const email    = document.getElementById('cred-email').textContent;
-  const password = document.getElementById('cred-password').textContent;
-  const text = `Blood Bank: ${bankName}\nLogin Email: ${email}\nPassword: ${password}\nPortal: blood-bank-login.html`;
-  navigator.clipboard.writeText(text).then(() => {
-    showToast('Credentials copied to clipboard!', 'success');
-  }).catch(() => {
-    showToast('Could not copy. Please copy manually.', 'warning');
-  });
+  showToast('Blood bank record added.', 'success');
 }
 
 // ── Helper ─────────────────────────────────────────────────

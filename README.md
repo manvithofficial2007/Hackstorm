@@ -30,7 +30,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 1. Open `database\blood_bridge_schema.sql` in the TiDB SQL editor.
 2. Execute the full script. It creates the `blood_bridge` database and tables, and adds the donor-verification fields and `medical_officer` role. It can also update an existing BloodBridge database; existing donors without a verification status remain accepted, while new applications default to pending. The script can be rerun safely.
 
-The schema does not insert sample dashboard records. Register real accounts and blood banks through the app.
+The schema does not insert sample dashboard records. Register donor/admin accounts and add blood-bank contact records through the admin app. Blood banks do not have login accounts or dashboards.
 
 ## Configure and run
 
@@ -54,9 +54,19 @@ On startup, Flask checks the MySQL connection and verifies the database schema. 
 http://127.0.0.1:5000/
 ```
 
-## Configure blood-request email notifications
+## Guest blood requests
 
-When a requester posts a blood request, Blood Bridge emails active, eligible donors whose blood group and city match. Patient details are not included in the email; recipients must sign in to view the request.
+Anyone can submit a blood request from **Request Blood** without an account. The form collects patient, hospital, attender, and request details. Before submission, the attender must verify their email with a six-digit code sent to that address. Codes expire after 10 minutes, allow up to five verification attempts, and can be resent after 60 seconds. Requests are stored directly in `blood_requests`; there is no public tracking page or requester dashboard, and no request ID is shown to the requester.
+
+The app applies separate database-backed limits of five blood-request submissions and five OTP sends per IP-derived key in each 15-minute window, and rejects request-form submissions that fill the hidden honeypot field. Use a stable, private `SECRET_KEY` in production so the rate-limit keys remain consistent across restarts and app instances.
+
+The app checks the existing MySQL `blood_bank_stock` data for same-city matches with enough reported units and a report updated within the last 24 hours. That data is **not** fetched from external blood-bank websites and is never treated as confirmed availability; requesters must call the bank to confirm. When a recent matching report exists, the bank details are displayed and donors are not notified. Otherwise, eligible same-city donors are notified; if one accepts, their name, blood group, and contact number are emailed to the attender. External stock API integration can be added when its API documentation is available.
+
+When a donor accepts a guest request, the app emails the attender the donor's number in the request sequence, name, blood group, and contact number. For multiple units, the messages identify donors as Donor 1, Donor 2, and so on. Request IDs are not included in requester or donor notification emails. Donor contact details are not included in other donors' request feeds. The accepting donor can see the attender's name and phone number for coordination.
+
+## Configure request and acceptance email notifications
+
+Blood Bridge emails active, eligible donors whose blood group and city match. The email and donor dashboard request card show the blood group, hospital, city, and required date first. Patient identity and attender contact details are not included in donor notification emails. After acceptance, the attender receives a separate email with the accepting donor's contact details.
 
 ### Brevo on Render
 
@@ -87,7 +97,11 @@ $secure = Read-Host "Gmail App Password" -AsSecureString
 $env:SMTP_PASSWORD = (New-Object System.Net.NetworkCredential("", $secure)).Password -replace '\s', ''
 ```
 
-`SMTP_FROM` defaults to `SMTP_USERNAME`, and `SMTP_TIMEOUT_SECONDS` defaults to `10`. If email is not configured or delivery fails, the blood request is still saved and the requester sees a warning; the server logs the delivery status. Keep email credentials in environment variables and never commit them.
+`SMTP_FROM` defaults to `SMTP_USERNAME`, and `SMTP_TIMEOUT_SECONDS` defaults to `10`. If email is not configured or delivery fails, the blood request or donor acceptance is still saved; the app reports/logs the email failure. A successful provider response only means the provider accepted the message, not that it arrived in the inbox. Keep email credentials in environment variables and never commit them.
+
+## Update an existing database
+
+Before deploying the guest-request changes, back up TiDB and execute `database\blood_bridge_schema.sql` in the `blood_bridge` database. The script adds nullable guest-request fields, makes the legacy `requester_id` relationship optional, adds an unpredictable public reference, rate-limit and email-OTP tables, and records acceptance-email status. Existing requests and requester records are retained. The app also checks/adds these schema changes at startup.
 
 ## Create the first admin account
 
@@ -134,9 +148,9 @@ FROM users
 ORDER BY user_id DESC;
 ```
 
-Donor-specific data is in `donor_details`; requester-specific data is in `requester_details`.
+Donor-specific data is in `donor_details`. Legacy requester accounts and request rows remain in `requester_details` for data preservation; new guest requests store the attender's contact details directly in `blood_requests`.
 
-When an administrator registers a blood bank, only its identity, location, contact, and login details are collected. The backend creates empty (0-unit) entries for all eight blood groups; the bank staff can enter actual units later from the stock dashboard.
+When an administrator adds a blood bank, only its identity, location, and contact details are collected. The backend creates empty (0-unit) entries for all eight blood groups. No blood-bank login or dashboard is created. Existing blood-bank user rows are retained, but blood-bank accounts can no longer sign in. Stock lookup still reads the local TiDB records until an external API endpoint and response format are available.
 
 ## Notes
 

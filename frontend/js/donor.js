@@ -554,19 +554,19 @@ function renderIncomingCard(req) {
       <div class="request-card-header">
         <div>
           <div style="font-size:15px; font-weight:700;">Blood request</div>
-          <div style="font-size:13px; color:var(--color-text-muted); margin-top:2px;">${escHtml(req.date)}</div>
+          <div style="font-size:13px; color:var(--color-text-muted); margin-top:2px;">Received: ${escHtml(req.date)}</div>
         </div>
         <div style="display:flex; flex-direction:column; align-items:flex-end; gap:4px;">
-          <span class="blood-badge">${escHtml(req.blood_group)}</span>
           ${urgencyBadge}
         </div>
       </div>
       <div class="request-card-body">
+        <div class="request-info-row"><i data-lucide="droplet"></i> Blood group: <strong>${escHtml(req.blood_group)}</strong></div>
         <div class="request-info-row"><i data-lucide="hospital"></i> <strong>${escHtml(req.hospital)}</strong></div>
-        <div class="request-info-row"><i data-lucide="map-pin"></i> ${escHtml(req.city || '—')}</div>
+        <div class="request-info-row"><i data-lucide="map-pin"></i> City: <strong>${escHtml(req.city || '—')}</strong></div>
+        <div class="request-info-row"><i data-lucide="calendar-days"></i> Required date: <strong>${escHtml(req.required_by || 'Not specified')}</strong></div>
         <div class="request-info-row"><i data-lucide="droplet"></i> Units needed: <strong>${escHtml(req.units)}</strong></div>
         <div class="request-info-row"><i data-lucide="circle-check"></i> Matched: <strong>${escHtml(req.matched_units || 0)} / ${escHtml(req.units)}</strong> · ${escHtml(req.remaining_units ?? req.units)} remaining</div>
-        <div class="request-info-row">Urgency: <strong>${escHtml(req.urgency)}</strong></div>
       </div>
       <div class="request-card-footer">
         <div class="request-card-actions">
@@ -626,7 +626,11 @@ async function acceptRequest(requestId) {
   }
 
   await Promise.all([loadIncomingRequests(true), loadDonationHistory(true)]);
-  showToast('Request accepted. The requester will confirm when the donation is complete.', 'success');
+  if (result.data?.requester_notified) {
+    showToast('Request accepted. The requester was emailed your contact details.', 'success');
+  } else {
+    showToast('Request accepted, but the requester notification email could not be sent.', 'warning');
+  }
 }
 
 async function loadDonationHistory(silent = false) {
@@ -635,7 +639,7 @@ async function loadDonationHistory(silent = false) {
   const empty     = document.getElementById('history-empty');
   const tbody     = document.getElementById('history-tbody');
 
-  const result = await apiGetMyRequests('donor');
+  const result = await apiGetMyDonorRequests();
 
   if (loading) loading.style.display = 'none';
   if (!result.ok) {
@@ -674,7 +678,7 @@ async function loadDonationHistory(silent = false) {
         <td style="font-size:13px; color:var(--color-text-muted);">${escHtml(formatDateTime(req.donor_accepted_at || req.accepted_at))}</td>
         <td>${requestStatusBadge(req.donor_status || req.status)}</td>
         <td>${(req.donor_status || req.status) === 'accepted'
-          ? 'Awaiting requester confirmation'
+          ? 'Contact the attender to coordinate'
           : (req.donor_status || req.status) === 'not_eligible'
             ? 'Requester marked you not eligible for this request'
             : '—'}</td>
@@ -685,7 +689,7 @@ async function loadDonationHistory(silent = false) {
 
 function requestStatusBadge(status) {
   const labels = {
-    accepted: '<span class="badge badge-pending">Awaiting requester</span>',
+    accepted: '<span class="badge badge-pending">Accepted</span>',
     completed: '<span class="badge badge-info">Completed</span>',
     not_eligible: '<span class="badge badge-cancelled">Not eligible</span>',
   };

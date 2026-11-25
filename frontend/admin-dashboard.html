@@ -197,7 +197,7 @@
           <div class="table-wrap">
             <table id="donors-table" aria-label="Donors list">
               <thead>
-                <tr><th>#</th><th>Name</th><th>Blood Group</th><th>City</th><th>Availability</th><th>Donations</th><th>Actions</th></tr>
+                <tr><th>#</th><th>Name</th><th>Blood Group</th><th>City</th><th>Availability</th><th>Donations</th></tr>
               </thead>
               <tbody id="donors-tbody"></tbody>
             </table>
@@ -242,6 +242,7 @@
           <option value="">All statuses</option>
           <option value="pending">Pending</option>
           <option value="accepted">Accepted</option>
+          <option value="completed">Completed</option>
           <option value="cancelled">Cancelled</option>
         </select>
       </div>
@@ -258,7 +259,7 @@
           <div class="table-wrap">
             <table aria-label="All blood requests">
               <thead>
-                <tr><th>#</th><th>Patient</th><th>Blood Group</th><th>Units</th><th>Hospital</th><th>Date</th><th>Status</th></tr>
+                <tr><th>#</th><th>Patient</th><th>Blood Group</th><th>Units</th><th>Hospital</th><th>Date</th><th>Status</th><th>Actions</th></tr>
               </thead>
               <tbody id="adm-requests-tbody"></tbody>
             </table>
@@ -288,7 +289,7 @@
           <div class="table-wrap">
             <table aria-label="Blood banks">
               <thead>
-                <tr><th>#</th><th>Name</th><th>Login Email</th><th>Contact</th><th>Actions</th></tr>
+                <tr><th>#</th><th>Name</th><th>Email</th><th>Contact</th><th>Actions</th></tr>
               </thead>
               <tbody id="banks-tbody"></tbody>
             </table>
@@ -298,6 +299,20 @@
     </div>
 
   </main>
+</div>
+
+<!-- BLOOD REQUEST DETAILS MODAL -->
+<div class="modal-overlay" id="admin-request-modal" role="dialog" aria-modal="true" aria-labelledby="admin-request-modal-title">
+  <div class="modal" style="max-width:760px; max-height:90vh; overflow-y:auto;">
+    <div class="modal-header">
+      <h2 class="modal-title" id="admin-request-modal-title">Blood request details</h2>
+      <button class="modal-close" onclick="closeAdminRequestModal()" aria-label="Close"><i data-lucide="x"></i></button>
+    </div>
+    <div class="modal-body" id="admin-request-modal-body"></div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeAdminRequestModal()">Close</button>
+    </div>
+  </div>
 </div>
 
 <!-- ADD / EDIT BLOOD BANK MODAL -->
@@ -333,66 +348,15 @@
         </div>
       </div>
       <div class="form-group">
-        <label for="bank-email">Login email <span class="required">*</span></label>
-        <input class="form-control" type="email" id="bank-email" placeholder="e.g. lifeline@bloodbridge.in" />
+        <label for="bank-email">Contact email <span class="required">*</span></label>
+        <input class="form-control" type="email" id="bank-email" placeholder="e.g. contact@bloodbank.example" />
         <span class="field-error" id="bank-email-error"></span>
-      </div>
-      <!-- Login credentials section (only shown when adding, not editing) -->
-      <div id="bank-credentials-section">
-        <div style="margin:16px 0 12px; padding:10px 14px; background:var(--color-info-light); border-radius:var(--radius-md); font-size:13px; color:var(--color-info);">
-          🔑 These credentials will be used by the blood bank staff to log in and update stock.
-        </div>
-        <div class="form-group">
-          <label for="bank-password">Login password <span class="required">*</span></label>
-          <div class="input-group">
-            <input class="form-control" type="text" id="bank-password" placeholder="Min 8 characters" />
-            <span class="input-group-icon" style="cursor:pointer; user-select:none;" onclick="genPassword()" title="Auto-generate password">🎲</span>
-          </div>
-          <span class="field-error" id="bank-password-error"></span>
-          <span style="font-size:12px; color:var(--color-text-muted);">Click 🎲 to auto-generate a strong password.</span>
-        </div>
       </div>
 
     </div>
     <div class="modal-footer">
       <button class="btn btn-primary" id="save-bank-btn" onclick="saveBloodBank()">Create Blood Bank</button>
       <button class="btn btn-ghost" onclick="closeBankModal()">Cancel</button>
-    </div>
-  </div>
-</div>
-
-<!-- CREDENTIALS DISPLAY MODAL (shown after successful blood bank creation) -->
-<div class="modal-overlay" id="cred-modal" role="dialog" aria-modal="true" aria-labelledby="cred-modal-title">
-  <div class="modal" style="max-width:460px;">
-    <div class="modal-header">
-      <h2 class="modal-title" id="cred-modal-title"><i data-lucide="circle-check"></i> Blood Bank Created</h2>
-      <button class="modal-close" onclick="closeCredModal()" aria-label="Close"><i data-lucide="x"></i></button>
-    </div>
-    <div class="modal-body">
-      <p style="margin-bottom:16px; font-size:14px;">Blood bank registered successfully. Share these login credentials with the blood bank staff.</p>
-      <div style="background:var(--color-surface); border:1px solid var(--color-border); border-radius:var(--radius-md); padding:16px; display:flex; flex-direction:column; gap:12px;">
-        <div>
-          <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:var(--color-text-muted); margin-bottom:4px;">Blood Bank</div>
-          <div style="font-weight:700;" id="cred-bank-name">—</div>
-        </div>
-        <div>
-          <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:var(--color-text-muted); margin-bottom:4px;">Login Email</div>
-          <div style="font-family:monospace; font-size:14px; background:var(--color-bg); padding:6px 10px; border-radius:6px; border:1px solid var(--color-border);" id="cred-email">—</div>
-        </div>
-        <div>
-          <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:var(--color-text-muted); margin-bottom:4px;">Password</div>
-          <div style="font-family:monospace; font-size:14px; background:var(--color-bg); padding:6px 10px; border-radius:6px; border:1px solid var(--color-border);" id="cred-password">—</div>
-        </div>
-        <div>
-          <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:var(--color-text-muted); margin-bottom:4px;">Login Portal</div>
-          <a href="blood-bank-login.html" style="font-size:13px;">blood-bank-login.html</a>
-        </div>
-      </div>
-      <p style="margin-top:12px; font-size:12px; color:var(--color-text-muted);"><i data-lucide="triangle-alert"></i> Copy and store these credentials now. The password will not be shown again.</p>
-    </div>
-    <div class="modal-footer">
-      <button class="btn btn-primary" onclick="copyCredentials()"><i data-lucide="clipboard"></i> Copy Credentials</button>
-      <button class="btn btn-ghost" onclick="closeCredModal()">Close</button>
     </div>
   </div>
 </div>

@@ -239,6 +239,54 @@ textarea.form-control {
   margin-bottom: 28px;
 }
 
+.form-page.compact-form-page {
+  min-height: 100vh;
+  padding: 32px 16px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+.compact-form-page > .container {
+  max-width: 500px;
+  padding: 0;
+}
+
+.form-card.compact-form-card {
+  max-width: 500px;
+  padding: 32px;
+}
+
+.compact-form-card .auth-logo {
+  margin-bottom: 20px;
+}
+
+.compact-form-card .form-card-title {
+  font-size: 22px;
+  text-align: center;
+}
+
+.compact-form-card .form-card-subtitle {
+  text-align: center;
+  margin-bottom: 24px;
+}
+
+.verification-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.verification-input-row .form-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.verification-input-row .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 .form-section-title {
   font-size: 13px;
   font-weight: 700;
@@ -316,9 +364,6 @@ textarea.form-control {
   input[type="file"].form-control { padding: 9px 10px; font-size: 13px; }
   .field-error, .field-hint, .form-check-label { overflow-wrap: anywhere; }
   .form-check { align-items: flex-start; }
-  .role-toggle { max-width: 100%; }
-  .role-toggle-btn { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-  .registration-card .role-toggle-btn { white-space: normal; }
   .request-steps {
     flex-direction: column;
     align-items: stretch;
@@ -332,5 +377,8 @@ textarea.form-control {
 @media (max-width: 380px) {
   .auth-card { padding: 22px 14px; }
   .form-card { padding: 18px 12px; }
-  .role-toggle-btn { padding: 9px 5px !important; font-size: 12px !important; }
+}
+
+@media (max-width: 600px) {
+  .form-card.compact-form-card { padding: 28px 20px; }
 }

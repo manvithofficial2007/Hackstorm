@@ -1,3 +1,6 @@
+import hashlib
+import hmac
+import html
 import json
 import os
 import re
@@ -19,6 +22,7 @@ from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import BigInteger, inspect, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import SQLAlchemyError
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -29,6 +33,9 @@ PRIVATE_UPLOAD_DIR = os.getenv(
 )
 MAX_DOCUMENT_SIZE = 5 * 1024 * 1024
 DONOR_CONSENT_VERSION = "1.0"
+REQUEST_EMAIL_OTP_TTL_MINUTES = 10
+REQUEST_EMAIL_OTP_RESEND_SECONDS = 60
+REQUEST_EMAIL_OTP_MAX_ATTEMPTS = 5
 VALID_GENDERS = {"female", "male", "non-binary", "prefer_not_to_say"}
 DONOR_CONSENT_FIELDS = ("consent_9",)
 ALLOWED_DOCUMENTS = {
@@ -86,6 +93,11 @@ database_host = (make_url(database_uri).host or "localhost").lower()
 remote_database = database_host not in {"localhost", "127.0.0.1", "::1"}
 
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path="")
+trusted_proxy_count = int(os.getenv("TRUSTED_PROXY_COUNT", "0"))
+if trusted_proxy_count < 0:
+    raise RuntimeError("TRUSTED_PROXY_COUNT cannot be negative.")
+if trusted_proxy_count:
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=trusted_proxy_count)
 app.config.update(
     SQLALCHEMY_DATABASE_URI=database_uri,
     SQLALCHEMY_TRACK_MODIFICATIONS=False,
@@ -200,15 +212,24 @@ class BloodRequest(db.Model):
     requester_id = db.Column(
         BigInteger,
         db.ForeignKey("requester_details.requester_id"),
-        nullable=False,
+        nullable=True,
     )
+    public_id = db.Column(db.String(43))
     patient_name = db.Column(db.String(150), nullable=False)
     patient_age = db.Column(db.Integer, nullable=False)
+    patient_gender = db.Column(db.String(32))
     blood_group = db.Column(db.String(10), nullable=False)
     required_units = db.Column(db.Integer, nullable=False)
+    required_by = db.Column(db.Date)
     hospital_name = db.Column(db.String(200), nullable=False)
+    hospital_address = db.Column(db.String(255))
     city = db.Column(db.String(100), nullable=False)
     pincode = db.Column(db.String(20))
+    attender_name = db.Column(db.String(150))
+    attender_phone = db.Column(db.String(20))
+    attender_email = db.Column(db.String(254))
+    purpose = db.Column(db.String(64))
+    notes = db.Column(db.Text)
     urgency = db.Column(db.String(32), nullable=False, default="medium")
     request_status = db.Column(db.String(32), nullable=False, default="pending")
     accepted_donor_id = db.Column(
@@ -229,6 +250,10 @@ class BloodRequest(db.Model):
         order_by="BloodRequestDonor.accepted_at",
     )
 
+    __table_args__ = (
+        db.UniqueConstraint("public_id", name="uq_blood_requests_public_id"),
+    )
+
 
 class BloodRequestDonor(db.Model):
     __tablename__ = "blood_request_donors"
@@ -247,6 +272,7 @@ class BloodRequestDonor(db.Model):
     completed_at = db.Column(db.DateTime)
     response_status = db.Column(db.String(24), nullable=False, default="accepted")
     notified_at = db.Column(db.DateTime)
+    acceptance_email_sent_at = db.Column(db.DateTime)
 
     request = db.relationship("BloodRequest", back_populates="donor_matches")
     donor = db.relationship("DonorDetails", back_populates="request_matches")
@@ -267,6 +293,36 @@ class BloodRequestReraise(db.Model):
     idempotency_key = db.Column(db.String(128), nullable=False, unique=True)
     notification_count = db.Column(db.Integer, nullable=False, default=0)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
+class PublicRequestRateLimit(db.Model):
+    __tablename__ = "public_request_rate_limits"
+
+    client_key = db.Column(db.String(64), primary_key=True)
+    window_start = db.Column(db.DateTime, primary_key=True)
+    request_count = db.Column(db.Integer, nullable=False, default=0)
+
+    __table_args__ = (
+        db.Index("idx_public_request_rate_limits_window", "window_start"),
+    )
+
+
+class BloodRequestEmailOtp(db.Model):
+    __tablename__ = "blood_request_email_otps"
+
+    email = db.Column(db.String(254), primary_key=True)
+    challenge_id = db.Column(db.String(43), nullable=False, unique=True)
+    code_hash = db.Column(db.String(64), nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    attempt_count = db.Column(db.Integer, nullable=False, default=0)
+    last_sent_at = db.Column(db.DateTime, nullable=False)
+    verified_at = db.Column(db.DateTime)
+    consumed_at = db.Column(db.DateTime)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (
+        db.Index("idx_blood_request_email_otps_expiry", "expires_at"),
+    )
 
 
 class BloodBank(db.Model):
@@ -391,6 +447,8 @@ def database_startup_check():
         )
     BloodRequestDonor.__table__.create(db.engine, checkfirst=True)
     BloodRequestReraise.__table__.create(db.engine, checkfirst=True)
+    PublicRequestRateLimit.__table__.create(db.engine, checkfirst=True)
+    BloodRequestEmailOtp.__table__.create(db.engine, checkfirst=True)
     with db.engine.begin() as connection:
         connection.execute(
             text(
@@ -405,8 +463,45 @@ def database_startup_check():
         {
             "response_status": "VARCHAR(24) NOT NULL DEFAULT 'accepted'",
             "notified_at": "DATETIME NULL",
+            "acceptance_email_sent_at": "DATETIME NULL",
         },
     )
+    ensure_missing_columns(
+        "blood_requests",
+        {
+            "public_id": "VARCHAR(43) NULL",
+            "patient_gender": "VARCHAR(32) NULL",
+            "required_by": "DATE NULL",
+            "hospital_address": "VARCHAR(255) NULL",
+            "attender_name": "VARCHAR(150) NULL",
+            "attender_phone": "VARCHAR(20) NULL",
+            "attender_email": "VARCHAR(254) NULL",
+            "purpose": "VARCHAR(64) NULL",
+            "notes": "TEXT NULL",
+        },
+    )
+    request_columns = {
+        column["name"]: column
+        for column in inspect(db.engine).get_columns("blood_requests")
+    }
+    if not request_columns["requester_id"]["nullable"]:
+        with db.engine.begin() as connection:
+            connection.execute(
+                text("ALTER TABLE blood_requests MODIFY COLUMN requester_id BIGINT NULL")
+            )
+    public_id_index = any(
+        index.get("unique")
+        and index.get("column_names") == ["public_id"]
+        for index in inspect(db.engine).get_indexes("blood_requests")
+    )
+    if not public_id_index:
+        with db.engine.begin() as connection:
+            connection.execute(
+                text(
+                    "CREATE UNIQUE INDEX uq_blood_requests_public_id "
+                    "ON blood_requests (public_id)"
+                )
+            )
     ensure_missing_columns(
         "donor_details",
         {
@@ -594,6 +689,51 @@ def form_body():
     return request.form.to_dict() if request.mimetype == "multipart/form-data" else json_body()
 
 
+def consume_public_request_quota(client_address, now=None):
+    now = now or datetime.utcnow()
+    epoch_seconds = int((now - datetime(1970, 1, 1)).total_seconds())
+    window_seconds = 15 * 60
+    window_start = datetime(1970, 1, 1) + timedelta(
+        seconds=epoch_seconds // window_seconds * window_seconds
+    )
+    secret = app.config["SECRET_KEY"]
+    secret_bytes = secret if isinstance(secret, bytes) else str(secret).encode("utf-8")
+    client_key = hmac.new(
+        secret_bytes,
+        str(client_address or "unknown").encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+    with db.engine.begin() as connection:
+        connection.execute(
+            text(
+                "DELETE FROM public_request_rate_limits "
+                "WHERE window_start < :retention_cutoff"
+            ),
+            {"retention_cutoff": now - timedelta(days=1)},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO public_request_rate_limits "
+                "(client_key, window_start, request_count) "
+                "VALUES (:client_key, :window_start, 1) "
+                "ON DUPLICATE KEY UPDATE request_count = request_count + 1"
+            ),
+            {"client_key": client_key, "window_start": window_start},
+        )
+        count = connection.execute(
+            text(
+                "SELECT request_count FROM public_request_rate_limits "
+                "WHERE client_key = :client_key AND window_start = :window_start"
+            ),
+            {"client_key": client_key, "window_start": window_start},
+        ).scalar_one()
+
+    return count <= 5, max(
+        1, int((window_start + timedelta(seconds=window_seconds) - now).total_seconds())
+    )
+
+
 def parse_health_questionnaire(value):
     try:
         answers = json.loads(value) if isinstance(value, str) else value
@@ -693,6 +833,22 @@ def normalized_email(value):
     return str(value or "").strip().lower()
 
 
+def valid_email_address(value):
+    email = normalized_email(value)
+    return bool(
+        email
+        and len(email) <= 254
+        and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email)
+    )
+
+
+def request_email_otp_hash(email, challenge_id, code):
+    secret = app.config["SECRET_KEY"]
+    secret_bytes = secret if isinstance(secret, bytes) else str(secret).encode("utf-8")
+    value = f"blood-request-email-otp:{email}:{challenge_id}:{code}".encode("utf-8")
+    return hmac.new(secret_bytes, value, hashlib.sha256).hexdigest()
+
+
 def parse_date(value, field_name):
     if not value:
         return None
@@ -703,11 +859,14 @@ def parse_date(value, field_name):
 
 
 def serialize_user(user):
-    roles = [
-        role for role in ("requester", "donor")
-        if user_has_role(user, role)
-    ]
-    if not roles:
+    roles = ["donor"] if user_has_role(user, "donor") else []
+    if user.role != "requester" and user.role not in roles:
+        roles.append(user.role)
+    if user.role == "requester" and "donor" in roles:
+        active_role = "donor"
+    else:
+        active_role = user.role
+    if not roles and user.role != "requester":
         roles = [user.role]
     return {
         "id": user.user_id,
@@ -716,7 +875,7 @@ def serialize_user(user):
         "phone": user.phone_number,
         "gender": user.gender,
         "address": user.address,
-        "role": user.role,
+        "role": active_role,
         "roles": roles,
         "city": user.city,
         "pincode": user.pincode,
@@ -732,7 +891,7 @@ def serialize_request(record, viewer_role=None, viewer_user_id=None):
         (match.donor, match.accepted_at, match.completed_at)
         for match in record.donor_matches
         if getattr(match, "response_status", "accepted")
-        in {"accepted", "not_eligible"}
+        in {"accepted", "not_eligible", "not_donated"}
     ]
     matched_donor_ids = {donor.donor_id for donor, _, _ in matches}
     if (
@@ -760,6 +919,12 @@ def serialize_request(record, viewer_role=None, viewer_user_id=None):
         "hospital": record.hospital_name,
         "city": record.city,
         "urgency": record.urgency,
+        "required_by": (
+            record.required_by.isoformat()
+            if getattr(record, "required_by", None)
+            else None
+        ),
+        "purpose": getattr(record, "purpose", None),
         "status": record.request_status,
         "date": record.created_at.date().isoformat() if record.created_at else None,
         "accepted_at": record.accepted_at.isoformat(timespec="seconds") + "Z"
@@ -778,10 +943,12 @@ def serialize_request(record, viewer_role=None, viewer_user_id=None):
         viewer_role in {"donor", "both"}
         and assigned_match is not None
     )
+    requester = getattr(record, "requester", None)
     requester_view = (
         viewer_role in {"requester", "both"}
         and viewer_user_id is not None
-        and record.requester.user_id == viewer_user_id
+        and requester is not None
+        and requester.user_id == viewer_user_id
     )
     admin_view = viewer_role == "admin"
 
@@ -798,8 +965,9 @@ def serialize_request(record, viewer_role=None, viewer_user_id=None):
                 "city": donor.user.city or "",
                 "phone": donor.user.phone_number,
                 "status": (
-                    "not_eligible"
-                    if match_status_by_donor_id.get(donor.donor_id) == "not_eligible"
+                    match_status_by_donor_id.get(donor.donor_id)
+                    if match_status_by_donor_id.get(donor.donor_id)
+                    in {"not_eligible", "not_donated"}
                     else "completed" if completed_at else "accepted"
                 ),
                 "accepted_at": accepted_at.isoformat(timespec="seconds") + "Z"
@@ -813,24 +981,49 @@ def serialize_request(record, viewer_role=None, viewer_user_id=None):
 
     if assigned_donor_view:
         donor, accepted_at, completed_at = assigned_match
-        requester_user = record.requester.user
-        payload["attender"] = {
-            "name": requester_user.full_name,
-            "phone": requester_user.phone_number,
-        }
+        requester = getattr(record, "requester", None)
+        requester_user = getattr(requester, "user", None) if requester else None
+        if requester_user is not None:
+            payload["attender"] = {
+                "name": requester_user.full_name,
+                "phone": requester_user.phone_number,
+            }
+        else:
+            payload["attender"] = {
+                "name": getattr(record, "attender_name", None),
+                "phone": getattr(record, "attender_phone", None),
+            }
         payload["donor_status"] = "completed" if completed_at else "accepted"
-        if match_status_by_donor_id.get(donor.donor_id) == "not_eligible":
-            payload["donor_status"] = "not_eligible"
+        donor_match_status = match_status_by_donor_id.get(donor.donor_id)
+        if donor_match_status in {"not_eligible", "not_donated"}:
+            payload["donor_status"] = donor_match_status
         payload["donor_accepted_at"] = (
             accepted_at.isoformat(timespec="seconds") + "Z" if accepted_at else None
         )
 
-    if admin_view and matches:
-        requester_user = record.requester.user
-        payload["requester"] = {
-            "name": requester_user.full_name,
-            "phone": requester_user.phone_number,
+    if admin_view:
+        requester = getattr(record, "requester", None)
+        requester_user = getattr(requester, "user", None) if requester else None
+        payload["attender"] = {
+            "name": getattr(record, "attender_name", None)
+            or getattr(requester_user, "full_name", None),
+            "phone": getattr(record, "attender_phone", None)
+            or getattr(requester_user, "phone_number", None),
+            "email": getattr(record, "attender_email", None)
+            or getattr(requester_user, "email", None),
         }
+        if requester_user is not None:
+            payload["requester"] = {
+                "name": requester_user.full_name,
+                "email": getattr(requester_user, "email", None),
+                "phone": requester_user.phone_number,
+            }
+        elif getattr(record, "attender_email", None):
+            payload["requester"] = {
+                "name": getattr(record, "attender_name", None),
+                "email": record.attender_email,
+                "phone": getattr(record, "attender_phone", None),
+            }
 
     return payload
 
@@ -850,6 +1043,11 @@ def serialize_bank_stock(stock):
         "blood_group": stock.blood_group,
         "units": stock.available_units,
         "updated": stock.last_updated.date().isoformat() if stock.last_updated else None,
+        "updated_at": (
+            stock.last_updated.isoformat(timespec="seconds") + "Z"
+            if stock.last_updated
+            else None
+        ),
     }
 
 
@@ -862,7 +1060,16 @@ def donor_is_eligible(donor, today=None):
     return (today - donor.last_donation_date).days >= DONATION_INTERVAL_DAYS
 
 
-def eligible_donors_for_request(record, requester_user_id):
+def donor_has_active_accepted_request_filter():
+    return DonorDetails.request_matches.any(
+        db.and_(
+            BloodRequestDonor.response_status == "accepted",
+            BloodRequestDonor.completed_at.is_(None),
+        )
+    )
+
+
+def eligible_donors_for_request(record, requester_user_id=None):
     donors = (
         db.session.query(DonorDetails, User)
         .join(User, User.user_id == DonorDetails.user_id)
@@ -872,10 +1079,16 @@ def eligible_donors_for_request(record, requester_user_id):
             DonorDetails.verification_status == "accepted",
             User.account_status == "active",
             db.func.lower(db.func.trim(User.city)) == record.city.strip().lower(),
-            User.user_id != requester_user_id,
+            ~donor_has_active_accepted_request_filter(),
         )
         .all()
     )
+    if requester_user_id is not None:
+        donors = [
+            (donor, user)
+            for donor, user in donors
+            if user.user_id != requester_user_id
+        ]
     return [
         (donor, user)
         for donor, user in donors
@@ -883,7 +1096,7 @@ def eligible_donors_for_request(record, requester_user_id):
     ]
 
 
-def notify_eligible_donors(record, requester_user_id):
+def notify_eligible_donors(record, requester_user_id=None):
     eligible_donors = eligible_donors_for_request(record, requester_user_id)
     existing_matches = (
         BloodRequestDonor.query.filter_by(request_id=record.request_id)
@@ -893,8 +1106,14 @@ def notify_eligible_donors(record, requester_user_id):
     matches_by_donor_id = {match.donor_id: match for match in existing_matches}
     notified_donors = []
     now = datetime.utcnow()
+    required_by = (
+        record.required_by.isoformat()
+        if getattr(record, "required_by", None)
+        else "not specified"
+    )
     message = (
-        f"A {record.blood_group} blood request in {record.city} matches your donor profile."
+        f"A {record.blood_group} blood request at {record.hospital_name} in "
+        f"{record.city} is required by {required_by}."
     )
 
     for donor, user in eligible_donors:
@@ -948,12 +1167,18 @@ def _send_brevo_email(api_key, sender, recipient, message, timeout):
     if not sender_email or not recipient_email:
         raise ValueError("Email sender or recipient address is invalid.")
 
+    plain_body = message.get_body(preferencelist=("plain",))
     payload = {
         "sender": {"email": sender_email},
         "to": [{"email": recipient_email}],
         "subject": message["Subject"],
-        "textContent": message.get_content(),
+        "textContent": (
+            plain_body.get_content() if plain_body else message.get_content()
+        ),
     }
+    html_body = message.get_body(preferencelist=("html",))
+    if html_body:
+        payload["htmlContent"] = html_body.get_content()
     if sender_name:
         payload["sender"]["name"] = sender_name
     if recipient_name:
@@ -973,38 +1198,181 @@ def _send_brevo_email(api_key, sender, recipient, message, timeout):
         return response.status
 
 
+def send_email_messages(messages, request_id):
+    if not messages:
+        return {"status": "sent", "sent": 0, "failed": 0}
+
+    brevo_api_key = os.getenv("BREVO_API_KEY", "").strip()
+    if brevo_api_key:
+        sender_email = os.getenv("BREVO_SENDER_EMAIL", "").strip()
+        sender_name = os.getenv("BREVO_SENDER_NAME", "Blood Bridge").strip()
+        if not sender_email:
+            app.logger.error("BREVO_SENDER_EMAIL is not configured.")
+            return {
+                "status": "configuration_error",
+                "sent": 0,
+                "failed": len(messages),
+            }
+        sender = formataddr((sender_name, sender_email)) if sender_name else sender_email
+    else:
+        smtp_username = os.getenv("SMTP_USERNAME", "").strip()
+        smtp_password = os.getenv("SMTP_PASSWORD", "")
+        if not smtp_username or not smtp_password:
+            app.logger.warning(
+                "Email provider credentials are not configured for blood request %s",
+                request_id,
+            )
+            return {"status": "not_configured", "sent": 0, "failed": len(messages)}
+        sender = os.getenv("SMTP_FROM", smtp_username).strip()
+
+    try:
+        timeout = float(os.getenv("SMTP_TIMEOUT_SECONDS", "10"))
+        smtp_port = int(os.getenv("SMTP_PORT", "587"))
+    except ValueError:
+        app.logger.error("Email timeout and SMTP port settings must be numeric.")
+        return {
+            "status": "configuration_error",
+            "sent": 0,
+            "failed": len(messages),
+        }
+    if (
+        not sender
+        or timeout <= 0
+        or (not brevo_api_key and not 1 <= smtp_port <= 65535)
+    ):
+        app.logger.error("Email sender or SMTP configuration is invalid.")
+        return {
+            "status": "configuration_error",
+            "sent": 0,
+            "failed": len(messages),
+        }
+
+    for _, message in messages:
+        if "From" not in message:
+            message["From"] = sender
+
+    sent = 0
+    failed = 0
+    if brevo_api_key:
+        for recipient_label, message in messages:
+            try:
+                status_code = _send_brevo_email(
+                    brevo_api_key,
+                    message["From"],
+                    message["To"],
+                    message,
+                    timeout,
+                )
+                if 200 <= status_code < 300:
+                    sent += 1
+                else:
+                    app.logger.warning(
+                        "Brevo API returned HTTP %s for %s (request %s)",
+                        status_code,
+                        recipient_label,
+                        request_id,
+                    )
+                    failed += 1
+            except urllib.error.HTTPError as error:
+                app.logger.error(
+                    "Brevo API returned HTTP %s for %s (request %s)",
+                    error.code,
+                    recipient_label,
+                    request_id,
+                )
+                failed += 1
+            except (urllib.error.URLError, OSError):
+                app.logger.exception(
+                    "Brevo email delivery failed for %s (request %s)",
+                    recipient_label,
+                    request_id,
+                )
+                failed += 1
+            except ValueError:
+                app.logger.warning(
+                    "Skipping invalid email address for %s (request %s)",
+                    recipient_label,
+                    request_id,
+                )
+                failed += 1
+    else:
+        smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com").strip()
+        if not smtp_host:
+            app.logger.error("SMTP_HOST is not configured.")
+            return {
+                "status": "configuration_error",
+                "sent": 0,
+                "failed": len(messages),
+            }
+        try:
+            with smtplib.SMTP(smtp_host, smtp_port, timeout=timeout) as smtp:
+                smtp.ehlo()
+                smtp.starttls(context=ssl.create_default_context())
+                smtp.ehlo()
+                smtp.login(smtp_username, smtp_password)
+                for recipient_label, message in messages:
+                    refused = smtp.send_message(message)
+                    if refused:
+                        app.logger.warning(
+                            "SMTP refused email for %s (request %s)",
+                            recipient_label,
+                            request_id,
+                        )
+                        failed += 1
+                    else:
+                        sent += 1
+        except (OSError, smtplib.SMTPException):
+            app.logger.exception(
+                "Email delivery failed for blood request %s", request_id
+            )
+            failed += len(messages) - sent
+
+    status = "sent" if failed == 0 else "partial_failure" if sent else "failed"
+    if sent:
+        app.logger.info(
+            "Email provider accepted %s message(s) for blood request %s",
+            sent,
+            request_id,
+        )
+    return {"status": status, "sent": sent, "failed": failed}
+
+
 def email_matching_donors(record, requester_user_id, recipient_user_ids=None):
     try:
+        donor_filters = [
+            DonorDetails.blood_group == record.blood_group,
+            DonorDetails.availability_status == "available",
+            DonorDetails.verification_status == "accepted",
+            User.account_status == "active",
+            db.func.lower(db.func.trim(User.city)) == record.city.strip().lower(),
+            ~donor_has_active_accepted_request_filter(),
+            ~DonorDetails.request_matches.any(
+                db.and_(
+                    BloodRequestDonor.request_id == record.request_id,
+                    db.or_(
+                        BloodRequestDonor.response_status.in_(
+                            (
+                                "accepted",
+                                "declined",
+                                "medically_unfit",
+                                "not_eligible",
+                                "not_donated",
+                            )
+                        ),
+                        BloodRequestDonor.completed_at.isnot(None),
+                    ),
+                )
+            ),
+        ]
+        if requester_user_id is not None:
+            donor_filters.append(User.user_id != requester_user_id)
+        if recipient_user_ids is not None:
+            donor_filters.append(User.user_id.in_(recipient_user_ids))
         query = (
             db.session.query(DonorDetails, User)
             .join(User, User.user_id == DonorDetails.user_id)
-            .filter(
-                DonorDetails.blood_group == record.blood_group,
-                DonorDetails.availability_status == "available",
-                DonorDetails.verification_status == "accepted",
-                User.account_status == "active",
-                db.func.lower(db.func.trim(User.city)) == record.city.strip().lower(),
-                User.user_id != requester_user_id,
-                ~DonorDetails.request_matches.any(
-                    db.and_(
-                        BloodRequestDonor.request_id == record.request_id,
-                        db.or_(
-                            BloodRequestDonor.response_status.in_(
-                                (
-                                    "accepted",
-                                    "declined",
-                                    "medically_unfit",
-                                    "not_eligible",
-                                )
-                            ),
-                            BloodRequestDonor.completed_at.isnot(None),
-                        ),
-                    )
-                ),
-            )
+            .filter(*donor_filters)
         )
-        if recipient_user_ids is not None:
-            query = query.filter(User.user_id.in_(recipient_user_ids))
         donors = query.all()
         recipients = [
             (user.user_id, user.email, user.full_name)
@@ -1023,54 +1391,14 @@ def email_matching_donors(record, requester_user_id, recipient_user_ids=None):
     if not recipients:
         return {"status": "no_matching_donors", "sent": 0, "failed": 0}
 
-    brevo_api_key = os.getenv("BREVO_API_KEY", "").strip()
-    if brevo_api_key:
-        sender_email = os.getenv("BREVO_SENDER_EMAIL", "").strip()
-        sender_name = os.getenv("BREVO_SENDER_NAME", "Blood Bridge").strip()
-        sender = formataddr((sender_name, sender_email)) if sender_name else sender_email
-        if not sender_email:
-            app.logger.error("BREVO_SENDER_EMAIL is not configured.")
-            return {
-                "status": "configuration_error",
-                "sent": 0,
-                "failed": len(recipients),
-            }
-    else:
-        smtp_username = os.getenv("SMTP_USERNAME", "").strip()
-        smtp_password = os.getenv("SMTP_PASSWORD", "")
-        if not smtp_username or not smtp_password:
-            app.logger.warning(
-                "Email provider credentials are not configured; skipped email "
-                "for blood request %s",
-                record.request_id,
-            )
-            return {
-                "status": "not_configured",
-                "sent": 0,
-                "failed": len(recipients),
-            }
-        sender = os.getenv("SMTP_FROM", smtp_username).strip()
-
-    try:
-        smtp_timeout = float(os.getenv("SMTP_TIMEOUT_SECONDS", "10"))
-    except ValueError:
-        app.logger.error("SMTP_TIMEOUT_SECONDS must be numeric.")
-        return {
-            "status": "configuration_error",
-            "sent": 0,
-            "failed": len(recipients),
-        }
-    if not sender or smtp_timeout <= 0:
-        app.logger.error("Email sender or timeout configuration is invalid.")
-        return {
-            "status": "configuration_error",
-            "sent": 0,
-            "failed": len(recipients),
-        }
-
     dashboard_url = (
         os.getenv("PUBLIC_APP_URL", "http://127.0.0.1:5000").rstrip("/")
         + "/donor-dashboard.html"
+    )
+    required_date = (
+        record.required_by.isoformat()
+        if getattr(record, "required_by", None)
+        else "Not specified"
     )
     messages = []
     failed = 0
@@ -1078,17 +1406,41 @@ def email_matching_donors(record, requester_user_id, recipient_user_ids=None):
         message = EmailMessage()
         try:
             message["Subject"] = "A blood request matches your donor profile"
-            message["From"] = sender
             message["To"] = recipient_email
-            message.set_content(
+            plain_content = (
                 f"Hello {recipient_name},\n\n"
-                "A new blood request matches your blood group and city.\n\n"
+                "A new blood request matches your donor profile.\n\n"
                 f"Blood group: {record.blood_group}\n"
+                f"Hospital: {record.hospital_name}\n"
                 f"City: {record.city}\n"
-                f"Urgency: {record.urgency.title()}\n\n"
+                f"Required date: {required_date}\n\n"
                 f"Sign in to review the request: {dashboard_url}\n\n"
                 "Patient details are available after you sign in to Blood Bridge."
             )
+            safe_name = html.escape(recipient_name)
+            safe_blood_group = html.escape(record.blood_group)
+            safe_hospital = html.escape(record.hospital_name)
+            safe_city = html.escape(record.city)
+            safe_required_date = html.escape(required_date)
+            safe_dashboard_url = html.escape(dashboard_url, quote=True)
+            html_content = f"""\
+<!doctype html>
+<html>
+  <body style="font-family:Arial,sans-serif;color:#202124;line-height:1.5;">
+    <p>Hello <strong>{safe_name}</strong>,</p>
+    <p>A new blood request matches your donor profile.</p>
+    <p>
+      <strong>Blood group: {safe_blood_group}</strong><br>
+      <strong>Hospital: {safe_hospital}</strong><br>
+      <strong>City: {safe_city}</strong><br>
+      <strong>Required date: {safe_required_date}</strong>
+    </p>
+    <p><a href="{safe_dashboard_url}">Sign in to review the request</a></p>
+    <p>Patient details are available after you sign in to Blood Bridge.</p>
+  </body>
+</html>"""
+            message.set_content(plain_content)
+            message.add_alternative(html_content, subtype="html")
         except ValueError:
             app.logger.warning(
                 "Skipping invalid email address for donor user %s (request %s)",
@@ -1099,100 +1451,49 @@ def email_matching_donors(record, requester_user_id, recipient_user_ids=None):
             continue
         messages.append((user_id, message))
 
-    sent = 0
-    if messages:
-        if brevo_api_key:
-            for user_id, message in messages:
-                try:
-                    response_status = _send_brevo_email(
-                        brevo_api_key,
-                        message["From"],
-                        message["To"],
-                        message,
-                        smtp_timeout,
-                    )
-                    if 200 <= response_status < 300:
-                        sent += 1
-                    else:
-                        app.logger.warning(
-                            "Brevo API returned HTTP %s for donor user %s "
-                            "(request %s)",
-                            response_status,
-                            user_id,
-                            record.request_id,
-                        )
-                        failed += 1
-                except urllib.error.HTTPError as error:
-                    app.logger.error(
-                        "Brevo API returned HTTP %s for donor user %s "
-                        "(request %s)",
-                        error.code,
-                        user_id,
-                        record.request_id,
-                    )
-                    failed += 1
-                except (urllib.error.URLError, OSError):
-                    app.logger.exception(
-                        "Brevo email delivery failed for donor user %s "
-                        "(request %s)",
-                        user_id,
-                        record.request_id,
-                    )
-                    failed += 1
-                except ValueError:
-                    app.logger.warning(
-                        "Skipping invalid email address for donor user %s "
-                        "(request %s)",
-                        user_id,
-                        record.request_id,
-                    )
-                    failed += 1
-        else:
-            smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com").strip()
-            try:
-                smtp_port = int(os.getenv("SMTP_PORT", "587"))
-            except ValueError:
-                app.logger.error("SMTP_PORT must be numeric.")
-                return {
-                    "status": "configuration_error",
-                    "sent": 0,
-                    "failed": len(recipients),
-                }
-            if not smtp_host or not 1 <= smtp_port <= 65535:
-                app.logger.error("SMTP configuration is invalid.")
-                return {
-                    "status": "configuration_error",
-                    "sent": 0,
-                    "failed": len(recipients),
-                }
-            try:
-                with smtplib.SMTP(
-                    smtp_host, smtp_port, timeout=smtp_timeout
-                ) as smtp:
-                    smtp.ehlo()
-                    smtp.starttls(context=ssl.create_default_context())
-                    smtp.ehlo()
-                    smtp.login(smtp_username, smtp_password)
-                    for user_id, message in messages:
-                        refused = smtp.send_message(message)
-                        if refused:
-                            app.logger.warning(
-                                "SMTP refused email for donor user %s (request %s)",
-                                user_id,
-                                record.request_id,
-                            )
-                            failed += 1
-                        else:
-                            sent += 1
-            except (OSError, smtplib.SMTPException):
-                app.logger.exception(
-                    "Email delivery failed for blood request %s",
-                    record.request_id,
-                )
-                failed += len(messages) - sent
+    delivery = send_email_messages(messages, record.request_id)
+    delivery["failed"] += failed
+    delivery["status"] = (
+        "sent"
+        if delivery["failed"] == 0
+        else "partial_failure" if delivery["sent"] else "failed"
+    )
+    return delivery
 
-    status = "sent" if failed == 0 else "partial_failure" if sent else "failed"
-    return {"status": status, "sent": sent, "failed": failed}
+
+def email_requester_after_donor_acceptance(record, donor, donor_number):
+    requester = getattr(record, "requester", None)
+    requester_user = getattr(requester, "user", None) if requester else None
+    recipient_email = getattr(record, "attender_email", None) or getattr(
+        requester_user, "email", None
+    )
+    if not recipient_email:
+        app.logger.warning(
+            "No requester email is available for accepted blood request %s",
+            record.request_id,
+        )
+        return False
+
+    message = EmailMessage()
+    try:
+        message["Subject"] = f"Donor {donor_number} accepted your blood request"
+        message["To"] = recipient_email
+        message.set_content(
+            f"Donor {donor_number} has accepted your blood request.\n\n"
+            f"Donor name: {donor.user.full_name}\n"
+            f"Blood group: {donor.blood_group}\n"
+            f"Contact number: {donor.user.phone_number}\n\n"
+            "Please contact the donor to coordinate."
+        )
+    except ValueError:
+        app.logger.warning(
+            "Invalid requester email for accepted blood request %s",
+            record.request_id,
+        )
+        return False
+
+    result = send_email_messages([("requester", message)], record.request_id)
+    return result["status"] == "sent" and result["sent"] == 1
 
 
 INELIGIBLE_MESSAGE = (
@@ -1206,73 +1507,17 @@ def health():
 
 
 @app.post("/api/auth/register")
-@jwt_required(optional=True)
 def register_user():
-    data = json_body()
-    user = current_user()
-    name = str(data.get("name") or data.get("full_name") or "").strip()
-    email = normalized_email(data.get("email"))
-    phone = str(data.get("phone") or data.get("phone_number") or "").strip()
-    password = str(data.get("password") or "")
-    role = str(data.get("role") or "requester").strip().lower()
-
-    if user is not None and email != normalized_email(user.email):
-        return jsonify(message="Incorrect email address."), 400
+    role = str(json_body().get("role") or "requester").strip().lower()
+    if role == "requester":
+        return jsonify(
+            message="Requester accounts are no longer available. Submit a blood request without signing in."
+        ), 410
     if role == "admin":
         return jsonify(message="Public registration for admin is not allowed."), 403
-    if role not in {"requester", "blood_bank"}:
-        return jsonify(message="Use the donor registration form to register as a donor."), 400
-    if role == "requester":
-        gender = str(data.get("gender") or "").strip().lower()
-        if not valid_phone_number(phone):
-            return jsonify(message="Enter a valid 10-digit phone number."), 400
-        if not valid_gender(gender):
-            return jsonify(message="Select a valid gender."), 400
-    if user is not None:
-        if role != "requester" or not user_has_role(user, "donor"):
-            return jsonify(message="Only a donor can register as a requester."), 403
-        if user.requester is not None:
-            return jsonify(message="You are already registered as a requester."), 409
-        if phone != user.phone_number:
-            return jsonify(message="Use the same phone number as your existing donor account."), 400
-        if user.gender and user.gender != gender:
-            return jsonify(message="Use the same gender as your existing account."), 400
-    else:
-        if not name or not email or not phone or not password:
-            return jsonify(message="Name, email, phone and password are required."), 400
-        if role == "requester" and phone_number_in_use(phone):
-            return jsonify(
-                message="This phone number is already registered. Use your existing account or enter a different number."
-            ), 409
-        if len(password) < 8:
-            return jsonify(message="Password must be at least 8 characters long."), 400
-        if User.query.filter_by(email=email).first():
-            return jsonify(
-                message="An account with this email already exists. Sign in to add another role to that account."
-            ), 409
-
-        user = User(
-            full_name=name,
-            email=email,
-            phone_number=phone,
-            password_hash=generate_password_hash(password),
-            role=role,
-            gender=gender if role == "requester" else None,
-            city=data.get("city"),
-            pincode=data.get("pincode"),
-        )
-    if role == "requester":
-        user.gender = gender
-    try:
-        db.session.add(user)
-        if role == "requester":
-            user.requester = RequesterDetails()
-        db.session.commit()
-    except SQLAlchemyError:
-        db.session.rollback()
-        app.logger.exception("Failed to save user registration to MySQL")
-        return jsonify(message="Could not save registration to MySQL."), 500
-    return jsonify(message="Account registered successfully.", user=serialize_user(user)), 201
+    return jsonify(
+        message="Use the dedicated donor application."
+    ), 400
 
 
 @app.post("/api/auth/login")
@@ -1285,6 +1530,12 @@ def login():
         return jsonify(message="Invalid email or password."), 401
     if user.account_status != "active":
         return jsonify(message="Your account is inactive."), 403
+    if user.role == "requester" and not user_has_role(user, "donor"):
+        return jsonify(
+            message="Requester accounts are no longer supported. Blood requests do not require an account."
+        ), 403
+    if user.role == "blood_bank":
+        return jsonify(message="Blood bank logins are no longer supported."), 403
     token = create_access_token(identity=str(user.user_id))
     return jsonify(token=token, user=serialize_user(user))
 
@@ -1295,6 +1546,10 @@ def auth_me():
     user = current_user()
     if user is None:
         return jsonify(message="User not found."), 401
+    if user.role == "requester" and not user_has_role(user, "donor"):
+        return jsonify(message="Requester accounts are no longer supported."), 403
+    if user.role == "blood_bank":
+        return jsonify(message="Blood bank logins are no longer supported."), 403
     return jsonify(user=serialize_user(user))
 
 
@@ -1349,12 +1604,12 @@ def register_donor():
     if last_donation and last_donation > date.today():
         return jsonify(message="Last donation date cannot be in the future."), 400
     if user is not None:
-        if not user_has_role(user, "requester"):
-            return jsonify(message="Only a requester can register as a donor."), 403
+        if not user_has_role(user, "donor"):
+            return jsonify(message="Sign in with a donor account to update its application."), 403
         if user.donor is not None:
-            return jsonify(message="You are already registered as a donor."), 409
+            return jsonify(message="You already have a donor application."), 409
         if phone != user.phone_number:
-            return jsonify(message="Use the same phone number as your existing requester account."), 400
+            return jsonify(message="Use the same phone number as your donor account."), 400
         if user.gender and user.gender != gender:
             return jsonify(message="Use the same gender as your existing account."), 400
     else:
@@ -1655,20 +1910,11 @@ def donor_incoming_requests():
         .filter(BloodRequest.created_at > donor.created_at)
         .filter(db.func.lower(db.func.trim(BloodRequest.city)) == donor_city)
         .filter(
-            ~BloodRequest.donor_matches.any(
+            BloodRequest.donor_matches.any(
                 db.and_(
                     BloodRequestDonor.donor_id == donor.donor_id,
-                    db.or_(
-                        BloodRequestDonor.response_status.in_(
-                            (
-                                "accepted",
-                                "declined",
-                                "medically_unfit",
-                                "not_eligible",
-                            )
-                        ),
-                        BloodRequestDonor.completed_at.isnot(None),
-                    ),
+                    BloodRequestDonor.response_status == "pending",
+                    BloodRequestDonor.completed_at.is_(None),
                 )
             )
         )
@@ -1683,169 +1929,353 @@ def donor_incoming_requests():
     )
 
 
-@app.post("/api/blood-requests")
-@roles_required("requester")
-def create_blood_request():
-    user = current_user()
-    data = json_body()
+@app.post("/api/blood-requests/email-otp")
+def send_blood_request_email_otp():
     try:
-        patient_age = int(data.get("age") or data.get("patient_age") or 0)
-        units = int(data.get("units") or data.get("required_units") or 0)
+        allowed, retry_after = consume_public_request_quota(
+            f"email-otp:{request.remote_addr}"
+        )
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Could not apply email verification rate limit")
+        return jsonify(message="Email verification is temporarily unavailable."), 503
+    if not allowed:
+        response = jsonify(
+            message="Too many verification requests from this network. Try again later."
+        )
+        response.headers["Retry-After"] = str(retry_after)
+        return response, 429
+
+    data = json_body()
+    if str(data.get("website") or "").strip():
+        return jsonify(message="Could not send an email verification code."), 400
+    email = normalized_email(data.get("email"))
+    if not valid_email_address(email):
+        return jsonify(message="Enter a valid email address."), 400
+
+    now = datetime.utcnow()
+    try:
+        db.session.execute(
+            db.delete(BloodRequestEmailOtp).where(
+                BloodRequestEmailOtp.expires_at < now - timedelta(days=1)
+            )
+        )
+        challenge = db.session.execute(
+            db.select(BloodRequestEmailOtp)
+            .where(BloodRequestEmailOtp.email == email)
+            .with_for_update()
+        ).scalar_one_or_none()
+        if challenge is not None:
+            elapsed = (now - challenge.last_sent_at).total_seconds()
+            if elapsed < REQUEST_EMAIL_OTP_RESEND_SECONDS:
+                retry_after = max(
+                    1, REQUEST_EMAIL_OTP_RESEND_SECONDS - int(elapsed)
+                )
+                db.session.rollback()
+                response = jsonify(
+                    message="Wait before requesting another verification code."
+                )
+                response.headers["Retry-After"] = str(retry_after)
+                return response, 429
+
+        challenge_id = secrets.token_urlsafe(24)
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        if challenge is None:
+            challenge = BloodRequestEmailOtp(
+                email=email,
+                challenge_id=challenge_id,
+                code_hash=request_email_otp_hash(email, challenge_id, code),
+                expires_at=now + timedelta(minutes=REQUEST_EMAIL_OTP_TTL_MINUTES),
+                attempt_count=0,
+                last_sent_at=now,
+            )
+            db.session.add(challenge)
+        else:
+            challenge.challenge_id = challenge_id
+            challenge.code_hash = request_email_otp_hash(email, challenge_id, code)
+            challenge.expires_at = now + timedelta(
+                minutes=REQUEST_EMAIL_OTP_TTL_MINUTES
+            )
+            challenge.attempt_count = 0
+            challenge.last_sent_at = now
+            challenge.verified_at = None
+            challenge.consumed_at = None
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Could not save blood request email verification")
+        return jsonify(message="Email verification is temporarily unavailable."), 503
+
+    message = EmailMessage()
+    message["To"] = email
+    message["Subject"] = "Your Blood Bridge verification code"
+    message.set_content(
+        f"Your Blood Bridge verification code is {code}.\n\n"
+        f"It expires in {REQUEST_EMAIL_OTP_TTL_MINUTES} minutes. "
+        "Enter this code on the request form to verify your email address. "
+        "If you did not request this code, you can ignore this message."
+    )
+    delivery = send_email_messages([("requester", message)], "email-verification")
+    if delivery.get("status") != "sent" or delivery.get("sent") != 1:
+        try:
+            challenge = db.session.get(BloodRequestEmailOtp, email)
+            if challenge is not None and challenge.challenge_id == challenge_id:
+                challenge.consumed_at = datetime.utcnow()
+                db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            app.logger.exception("Could not invalidate unsent email verification code")
+        return jsonify(
+            message="Could not send the verification code. Check the email service configuration and try again."
+        ), 503
+
+    return jsonify(
+        message=(
+            "The email provider accepted the verification message. "
+            "Check your inbox and spam folder."
+        ),
+        challenge_id=challenge_id,
+        expires_in=REQUEST_EMAIL_OTP_TTL_MINUTES * 60,
+        resend_after=REQUEST_EMAIL_OTP_RESEND_SECONDS,
+    )
+
+
+@app.post("/api/blood-requests/email-otp/verify")
+def verify_blood_request_email_otp():
+    data = json_body()
+    email = normalized_email(data.get("email"))
+    challenge_id = str(data.get("challenge_id") or "").strip()
+    code = str(data.get("code") or "").strip()
+    if (
+        not valid_email_address(email)
+        or not challenge_id
+        or len(challenge_id) > 43
+        or not re.fullmatch(r"\d{6}", code)
+    ):
+        return jsonify(message="Enter the verification code sent to your email."), 400
+
+    now = datetime.utcnow()
+    try:
+        challenge = db.session.execute(
+            db.select(BloodRequestEmailOtp)
+            .where(
+                BloodRequestEmailOtp.email == email,
+                BloodRequestEmailOtp.challenge_id == challenge_id,
+            )
+            .with_for_update()
+        ).scalar_one_or_none()
+        if (
+            challenge is None
+            or challenge.consumed_at is not None
+            or challenge.expires_at <= now
+        ):
+            db.session.rollback()
+            return jsonify(
+                message="This verification code is invalid or expired. Request a new code."
+            ), 400
+        expected_hash = request_email_otp_hash(email, challenge_id, code)
+        if challenge.verified_at is not None:
+            db.session.rollback()
+            if hmac.compare_digest(challenge.code_hash, expected_hash):
+                return jsonify(message="Email address verified.")
+            return jsonify(message="That verification code is incorrect."), 400
+        if challenge.attempt_count >= REQUEST_EMAIL_OTP_MAX_ATTEMPTS:
+            db.session.rollback()
+            return jsonify(
+                message="Too many incorrect codes. Request a new verification code."
+            ), 429
+
+        if not hmac.compare_digest(challenge.code_hash, expected_hash):
+            challenge.attempt_count += 1
+            attempts_exhausted = (
+                challenge.attempt_count >= REQUEST_EMAIL_OTP_MAX_ATTEMPTS
+            )
+            db.session.commit()
+            return jsonify(
+                message=(
+                    "Too many incorrect codes. Request a new verification code."
+                    if attempts_exhausted
+                    else "That verification code is incorrect. Try again."
+                )
+            ), 429 if attempts_exhausted else 400
+
+        challenge.verified_at = now
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Could not verify blood request email")
+        return jsonify(message="Email verification is temporarily unavailable."), 503
+
+    return jsonify(message="Email address verified.")
+
+
+@app.post("/api/blood-requests")
+def create_blood_request():
+    try:
+        allowed, retry_after = consume_public_request_quota(request.remote_addr)
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Could not apply public blood request rate limit")
+        return jsonify(message="Blood request submission is temporarily unavailable."), 503
+    if not allowed:
+        response = jsonify(
+            message="Too many requests from this network. Please try again later."
+        )
+        response.headers["Retry-After"] = str(retry_after)
+        return response, 429
+
+    data = json_body()
+    if str(data.get("website") or "").strip():
+        return jsonify(message="Could not submit this request."), 400
+
+    try:
+        raw_age = data.get("patient_age")
+        raw_units = data.get("units_required")
+        if isinstance(raw_age, bool) or isinstance(raw_units, bool):
+            raise ValueError
+        patient_age = int(raw_age)
+        units = int(raw_units)
     except (TypeError, ValueError):
         return jsonify(message="Patient age and required units must be numbers."), 400
 
     blood_group = str(data.get("blood_group") or "").strip().upper()
     patient_name = str(data.get("patient_name") or "").strip()
-    hospital = str(data.get("hospital") or data.get("hospital_name") or "").strip()
-    city = str(data.get("city") or user.city or "").strip()
-    urgency = str(data.get("urgency") or "medium").lower()
+    patient_gender = str(data.get("patient_gender") or "").strip().lower()
+    hospital = str(data.get("hospital_name") or "").strip()
+    hospital_address = str(data.get("hospital_address") or "").strip()
+    city = str(data.get("city") or "").strip()
+    pincode = str(data.get("pincode") or "").strip()
+    attender_name = str(data.get("attender_name") or "").strip()
+    attender_phone = str(data.get("attender_phone") or "").strip()
+    attender_email = normalized_email(data.get("attender_email"))
+    email_otp_challenge_id = str(
+        data.get("email_otp_challenge_id") or ""
+    ).strip()
+    purpose = str(data.get("purpose") or "").strip().lower()
+    notes = str(data.get("notes") or "").strip()
     valid_groups = {"A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"}
+    valid_purposes = {
+        "surgery",
+        "accident_emergency",
+        "medical_treatment",
+        "delivery",
+        "others",
+    }
+    try:
+        required_by = parse_date(data.get("required_by"), "Required by date")
+    except ValueError as error:
+        return jsonify(message=str(error)), 400
+
     if (
         not patient_name
-        or patient_age < 1
-        or units < 1
+        or len(patient_name) > 150
+        or not 0 <= patient_age <= 120
+        or patient_gender not in VALID_GENDERS
+        or not 1 <= units <= 1000
         or blood_group not in valid_groups
+        or required_by is None
+        or required_by < date.today()
         or not hospital
+        or len(hospital) > 200
+        or not hospital_address
+        or len(hospital_address) > 255
+        or not re.fullmatch(r"\d{6}", pincode)
         or not city
+        or len(city) > 100
+        or not attender_name
+        or len(attender_name) > 150
+        or not valid_phone_number(attender_phone)
+        or not valid_email_address(attender_email)
+        or purpose not in valid_purposes
+        or len(notes) > 2000
     ):
-        return jsonify(
-            message="Patient name, age, blood group, units, hospital and city are required."
-        ), 400
-    if urgency not in {"low", "medium", "high"}:
-        return jsonify(message="Urgency must be low, medium or high."), 400
+        return jsonify(message="Review the request details and correct any invalid fields."), 400
+    if not email_otp_challenge_id or len(email_otp_challenge_id) > 43:
+        return jsonify(message="Verify your email address before submitting the request."), 403
 
-    requester = RequesterDetails.query.filter_by(user_id=user.user_id).first()
-    if requester is None:
-        return jsonify(message="Requester profile not found."), 400
     record = BloodRequest(
-        requester_id=requester.requester_id,
+        public_id=secrets.token_urlsafe(24),
+        requester_id=None,
         patient_name=patient_name,
         patient_age=patient_age,
+        patient_gender=patient_gender,
         blood_group=blood_group,
         required_units=units,
+        required_by=required_by,
         hospital_name=hospital,
+        hospital_address=hospital_address,
         city=city,
-        pincode=str(data.get("pincode") or "").strip() or None,
-        urgency=urgency,
+        pincode=pincode,
+        attender_name=attender_name,
+        attender_phone=attender_phone,
+        attender_email=attender_email,
+        purpose=purpose,
+        notes=notes or None,
+        urgency="high",
         request_status="pending",
     )
     try:
+        email_challenge = db.session.execute(
+            db.select(BloodRequestEmailOtp)
+            .where(
+                BloodRequestEmailOtp.email == attender_email,
+                BloodRequestEmailOtp.challenge_id == email_otp_challenge_id,
+            )
+            .with_for_update()
+        ).scalar_one_or_none()
+        now = datetime.utcnow()
+        if (
+            email_challenge is None
+            or email_challenge.verified_at is None
+            or email_challenge.consumed_at is not None
+            or email_challenge.expires_at <= now
+        ):
+            db.session.rollback()
+            return jsonify(
+                message="Verify your email address before submitting the request."
+            ), 403
+        email_challenge.consumed_at = now
         db.session.add(record)
         db.session.flush()
-        notified_donors = notify_eligible_donors(record, user.user_id)
+        bank_matches = [
+            bank
+            for bank in blood_bank_candidates_for_request(
+                blood_group, city, units
+            )
+            if bank.get("stock_is_recent")
+        ]
+        if bank_matches:
+            notified_donors = []
+        else:
+            notified_donors = notify_eligible_donors(record)
         db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
         app.logger.exception("Failed to save blood request to MySQL")
         return jsonify(message="Could not save blood request to MySQL."), 500
-    serialized_request = serialize_request(
-        record, viewer_role="requester", viewer_user_id=user.user_id
-    )
-    email_notifications = email_matching_donors(
-        record,
-        user.user_id,
-        [recipient.user_id for _, recipient in notified_donors],
-    )
+    if bank_matches:
+        email_notifications = {
+            "status": "not_needed_blood_bank_stock",
+            "sent": 0,
+            "failed": 0,
+        }
+    else:
+        email_notifications = email_matching_donors(
+            record,
+            None,
+            [recipient.user_id for _, recipient in notified_donors],
+        )
     return jsonify(
         message="Blood request created successfully.",
-        request=serialized_request,
+        request={
+            "status": record.request_status,
+        },
+        blood_bank_matches=bank_matches,
+        availability_confirmed=False,
+        fulfillment_path="blood_bank" if bank_matches else "donors",
+        donor_notifications=len(notified_donors),
         email_notifications=email_notifications,
     ), 201
-
-
-@app.post("/api/blood-requests/<int:request_id>/raise-again")
-@roles_required("requester")
-def raise_request_again(request_id):
-    user = current_user()
-    try:
-        donor_id = int(json_body().get("donor_id") or 0)
-    except (TypeError, ValueError):
-        return jsonify(message="Select a valid donor."), 400
-    if donor_id < 1:
-        return jsonify(message="Select the donor who cannot donate."), 400
-    idempotency_key = request.headers.get("Idempotency-Key", "").strip()
-    if not idempotency_key:
-        idempotency_key = secrets.token_urlsafe(24)
-    if len(idempotency_key) > 128:
-        return jsonify(message="The request key is too long."), 400
-
-    record = db.session.execute(
-        db.select(BloodRequest)
-        .where(BloodRequest.request_id == request_id)
-        .with_for_update()
-    ).scalar_one_or_none()
-    if record is None:
-        return jsonify(message="Blood request not found."), 404
-    requester = RequesterDetails.query.filter_by(user_id=user.user_id).first()
-    if requester is None or requester.requester_id != record.requester_id:
-        return jsonify(message="You cannot raise this request again."), 403
-
-    existing_operation = BloodRequestReraise.query.filter_by(
-        idempotency_key=idempotency_key
-    ).first()
-    if existing_operation is not None:
-        if existing_operation.request_id != record.request_id:
-            return jsonify(message="This request key has already been used."), 409
-        return jsonify(
-            message="This request was already raised.",
-            notification_count=existing_operation.notification_count,
-            idempotent=True,
-        )
-
-    request_matches = (
-        BloodRequestDonor.query.filter_by(request_id=record.request_id)
-        .with_for_update()
-        .all()
-    )
-    donor_match = next(
-        (match for match in request_matches if match.donor_id == donor_id),
-        None,
-    )
-    if (
-        donor_match is None
-        or donor_match.response_status != "accepted"
-        or donor_match.completed_at is not None
-    ):
-        return jsonify(message="This donor is not awaiting donation completion."), 409
-    successful_units = sum(
-        match.completed_at is not None for match in request_matches
-    )
-    if record.request_status in {"cancelled", "completed"}:
-        return jsonify(message="This request is no longer active."), 409
-    if successful_units >= record.required_units:
-        return jsonify(message="This request has already been fulfilled."), 409
-
-    record.request_status = "pending"
-    donor_match.response_status = "not_eligible"
-    try:
-        notified_donors = notify_eligible_donors(record, user.user_id)
-        operation = BloodRequestReraise(
-            request_id=record.request_id,
-            requester_user_id=user.user_id,
-            idempotency_key=idempotency_key,
-            notification_count=len(notified_donors),
-        )
-        db.session.add(operation)
-        db.session.commit()
-    except SQLAlchemyError:
-        db.session.rollback()
-        app.logger.exception("Failed to raise blood request %s again", request_id)
-        return jsonify(message="Could not raise this blood request again."), 500
-
-    email_notifications = email_matching_donors(
-        record,
-        user.user_id,
-        [recipient.user_id for _, recipient in notified_donors],
-    )
-    return jsonify(
-        message="Blood request notifications reopened.",
-        request=serialize_request(
-            record, viewer_role="requester", viewer_user_id=user.user_id
-        ),
-        notification_count=len(notified_donors),
-        marked_donor_id=donor_id,
-        email_notifications=email_notifications,
-    )
 
 
 @app.get("/api/blood-requests/mine")
@@ -1856,37 +2286,21 @@ def my_requests():
         return jsonify(message="User not found."), 401
     if user.account_status != "active":
         return jsonify(message="Your account is inactive."), 403
-    has_requester_role = user_has_role(user, "requester")
     has_donor_role = user_has_role(user, "donor")
     requested_role = request.args.get("role")
-    if requested_role not in {None, "requester", "donor"}:
+    if requested_role not in {None, "donor"}:
         return jsonify(message="Select a valid account role."), 400
-    if requested_role == "requester" and not has_requester_role:
-        return jsonify(message="You are not authorized to access this resource."), 403
     if requested_role == "donor" and not has_donor_role:
         return jsonify(message="You are not authorized to access this resource."), 403
     donor = DonorDetails.query.filter_by(user_id=user.user_id).first() if has_donor_role else None
     if (
         donor is not None
         and donor.verification_status != "accepted"
-        and requested_role != "requester"
     ):
         return jsonify(message="Your donor application has not been accepted."), 403
-    include_requester = has_requester_role and requested_role != "donor"
-    include_donor = has_donor_role and requested_role != "requester"
-    viewer_role = requested_role or (
-        "both" if include_requester and include_donor else user.role
-    )
+    include_donor = has_donor_role
+    viewer_role = "admin" if user.role == "admin" else "donor"
     records_by_id = {}
-    if include_requester:
-        requester = RequesterDetails.query.filter_by(user_id=user.user_id).first()
-        if requester:
-            records_by_id.update(
-                (record.request_id, record)
-                for record in BloodRequest.query.filter_by(
-                    requester_id=requester.requester_id
-                ).all()
-            )
     if include_donor:
         if donor:
             records_by_id.update(
@@ -1906,9 +2320,8 @@ def my_requests():
             (record.request_id, record) for record in BloodRequest.query.all()
         )
         viewer_role = "admin"
-    else:
-        if not has_requester_role and not has_donor_role:
-            return jsonify(message="You are not authorized to access these requests."), 403
+    elif not has_donor_role:
+        return jsonify(message="You are not authorized to access these requests."), 403
     records = list(records_by_id.values())
     records.sort(key=lambda item: item.created_at, reverse=True)
     return jsonify(
@@ -1952,16 +2365,10 @@ def respond_to_request(request_id):
         .with_for_update()
         .first()
     )
-    if match is not None and match.response_status != "pending":
-        return jsonify(message="You have already responded to this request."), 409
     if match is None:
-        match = BloodRequestDonor(
-            request_id=record.request_id,
-            donor_id=donor.donor_id,
-            accepted_at=datetime.utcnow(),
-            notified_at=datetime.utcnow(),
-        )
-        db.session.add(match)
+        return jsonify(message="This request was not sent to your donor account."), 403
+    if match.response_status != "pending":
+        return jsonify(message="You have already responded to this request."), 409
     match.response_status = response_status
     notification = Notification.query.filter_by(
         user_id=user.user_id,
@@ -2016,7 +2423,9 @@ def accept_request(request_id):
         (match for match in existing_matches if match.donor_id == donor.donor_id),
         None,
     )
-    if existing_match is not None and existing_match.response_status != "pending":
+    if existing_match is None:
+        return jsonify(message="This request was not sent to your donor account."), 403
+    if existing_match.response_status != "pending":
         return jsonify(message="You have already responded to this request."), 409
 
     matched_units = accepted_units_in_current_round(record, existing_matches)
@@ -2024,23 +2433,16 @@ def accept_request(request_id):
         return jsonify(message="This request has already been filled."), 409
 
     accepted_at = datetime.utcnow()
-    if existing_match is None:
-        existing_match = BloodRequestDonor(
-            request_id=record.request_id,
-            donor_id=donor.donor_id,
-            accepted_at=accepted_at,
-            response_status="accepted",
-            donor=donor,
-        )
-        db.session.add(existing_match)
-    else:
-        existing_match.response_status = "accepted"
-        existing_match.accepted_at = accepted_at
+    existing_match.response_status = "accepted"
+    existing_match.accepted_at = accepted_at
     if record.accepted_donor_id is None:
         record.accepted_donor_id = donor.donor_id
         record.accepted_at = accepted_at
     record.request_status = (
         "accepted" if matched_units + 1 >= record.required_units else "pending"
+    )
+    send_acceptance_email = (
+        getattr(existing_match, "acceptance_email_sent_at", None) is None
     )
     try:
         db.session.commit()
@@ -2048,8 +2450,25 @@ def accept_request(request_id):
         db.session.rollback()
         app.logger.exception("Failed to accept blood request")
         return jsonify(message="Could not accept this blood request."), 500
+
+    requester_notified = False
+    if send_acceptance_email:
+        requester_notified = email_requester_after_donor_acceptance(
+            record, donor, matched_units + 1
+        )
+        if requester_notified:
+            existing_match.acceptance_email_sent_at = datetime.utcnow()
+            try:
+                db.session.commit()
+            except SQLAlchemyError:
+                db.session.rollback()
+                app.logger.exception(
+                    "Could not record acceptance email status for blood request %s",
+                    request_id,
+                )
     return jsonify(
         message="Request accepted successfully.",
+        requester_notified=requester_notified,
         request=serialize_request(record, viewer_role="donor", viewer_user_id=user.user_id),
     )
 
@@ -2076,7 +2495,7 @@ def accepted_units_in_current_round(record, matches):
 
 
 @app.patch("/api/blood-requests/<int:request_id>/cancel")
-@jwt_required()
+@roles_required("admin")
 def cancel_request(request_id):
     user = current_user()
     if user is None:
@@ -2090,13 +2509,6 @@ def cancel_request(request_id):
     ).scalar_one_or_none()
     if record is None:
         return jsonify(message="Blood request not found."), 404
-    if user.role != "admin" and not user_has_role(user, "requester"):
-        return jsonify(message="You cannot cancel this request."), 403
-    requester = RequesterDetails.query.filter_by(user_id=user.user_id).first()
-    if user.role != "admin" and (
-        requester is None or requester.requester_id != record.requester_id
-    ):
-        return jsonify(message="You cannot cancel this request."), 403
     existing_matches = (
         BloodRequestDonor.query.filter_by(request_id=record.request_id)
         .with_for_update()
@@ -2120,20 +2532,18 @@ def cancel_request(request_id):
         return jsonify(message="Could not cancel this blood request."), 500
     return jsonify(
         message="Request cancelled successfully.",
-        request=serialize_request(record, viewer_role=user.role, viewer_user_id=user.user_id),
+        request=serialize_request(record, viewer_role="admin", viewer_user_id=user.user_id),
     )
 
 
 @app.patch("/api/blood-requests/<int:request_id>/complete")
-@jwt_required()
+@roles_required("admin")
 def complete_request(request_id):
     user = current_user()
     if user is None:
         return jsonify(message="User not found."), 401
     if user.account_status != "active":
         return jsonify(message="Your account is inactive."), 403
-    if user.role != "admin" and not user_has_role(user, "requester"):
-        return jsonify(message="Only the requester can confirm a donation."), 403
     try:
         donor_id = int(json_body().get("donor_id") or 0)
     except (TypeError, ValueError):
@@ -2150,11 +2560,6 @@ def complete_request(request_id):
         return jsonify(message="Blood request not found."), 404
     if record.request_status not in {"pending", "accepted"}:
         return jsonify(message="This request is not active."), 409
-
-    if user.role != "admin":
-        requester = RequesterDetails.query.filter_by(user_id=user.user_id).first()
-        if requester is None or requester.requester_id != record.requester_id:
-            return jsonify(message="You cannot confirm donations for this request."), 403
 
     match = (
         BloodRequestDonor.query.filter_by(
@@ -2214,9 +2619,80 @@ def complete_request(request_id):
     return jsonify(
         message="Donation completion confirmed.",
         request=serialize_request(
-            record,
-            viewer_role="admin" if user.role == "admin" else "requester",
-            viewer_user_id=user.user_id,
+            record, viewer_role="admin", viewer_user_id=user.user_id
+        ),
+    )
+
+
+@app.patch("/api/blood-requests/<int:request_id>/not-donated")
+@roles_required("admin")
+def mark_donation_not_donated(request_id):
+    user = current_user()
+    if user is None:
+        return jsonify(message="User not found."), 401
+    if user.account_status != "active":
+        return jsonify(message="Your account is inactive."), 403
+    try:
+        donor_id = int(json_body().get("donor_id") or 0)
+    except (TypeError, ValueError):
+        return jsonify(message="Select a valid donor."), 400
+    if donor_id < 1:
+        return jsonify(message="Select a donor to update."), 400
+
+    record = db.session.execute(
+        db.select(BloodRequest)
+        .where(BloodRequest.request_id == request_id)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if record is None:
+        return jsonify(message="Blood request not found."), 404
+    if record.request_status not in {"pending", "accepted"}:
+        return jsonify(message="This request is not active."), 409
+
+    match = (
+        BloodRequestDonor.query.filter_by(
+            request_id=record.request_id, donor_id=donor_id
+        )
+        .with_for_update()
+        .first()
+    )
+    if match is None and record.accepted_donor_id == donor_id:
+        donor = db.session.get(DonorDetails, donor_id)
+        if donor is not None:
+            match = BloodRequestDonor(
+                request_id=record.request_id,
+                donor_id=donor_id,
+                accepted_at=record.accepted_at or datetime.utcnow(),
+                response_status="accepted",
+                donor=donor,
+            )
+            db.session.add(match)
+    if (
+        match is None
+        or getattr(match, "response_status", "accepted") != "accepted"
+        or match.completed_at is not None
+    ):
+        return jsonify(message="This donor has no pending completion for the request."), 409
+
+    match.response_status = "not_donated"
+    if record.accepted_donor_id == donor_id:
+        record.accepted_donor_id = None
+        record.accepted_at = None
+    record.request_status = "pending"
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception(
+            "Failed to mark donor %s as not donated for request %s",
+            donor_id,
+            request_id,
+        )
+        return jsonify(message="Could not update this donor's request status."), 500
+    return jsonify(
+        message="Donor marked as not donated. The request remains pending.",
+        request=serialize_request(
+            record, viewer_role="admin", viewer_user_id=user.user_id
         ),
     )
 
@@ -2224,17 +2700,7 @@ def complete_request(request_id):
 @app.get("/api/admin/stats")
 @roles_required("admin")
 def admin_stats():
-    registered_banks = (
-        BloodBank.query.join(
-            User, db.func.lower(User.email) == db.func.lower(BloodBank.email)
-        )
-        .filter(
-            BloodBank.status == "active",
-            User.role == "blood_bank",
-            User.account_status == "active",
-        )
-        .count()
-    )
+    registered_banks = BloodBank.query.filter_by(status="active").count()
     return jsonify(
         total_donors=DonorDetails.query.count(),
         total_requesters=RequesterDetails.query.count(),
@@ -2464,12 +2930,7 @@ def admin_requests():
 def bank_stock_query():
     query = (
         BloodBankStock.query.join(BloodBank)
-        .join(User, db.func.lower(User.email) == db.func.lower(BloodBank.email))
-        .filter(
-            BloodBank.status == "active",
-            User.role == "blood_bank",
-            User.account_status == "active",
-        )
+        .filter(BloodBank.status == "active")
     )
     city = request.args.get("city", "").strip()
     blood_group = request.args.get("blood_group", "").strip().upper()
@@ -2478,6 +2939,41 @@ def bank_stock_query():
     if blood_group:
         query = query.filter(BloodBankStock.blood_group == blood_group)
     return query.order_by(BloodBank.city, BloodBank.blood_bank_name, BloodBankStock.blood_group)
+
+
+def blood_bank_candidates_for_request(blood_group, city, required_units):
+    rows = (
+        bank_stock_query()
+        .filter(
+            db.func.lower(db.func.trim(BloodBank.city)) == city.strip().lower(),
+            BloodBankStock.blood_group == blood_group,
+            BloodBankStock.available_units >= required_units,
+        )
+        .all()
+    )
+    now = datetime.utcnow()
+    fresh_after = now - timedelta(hours=24)
+    return [
+        {
+            "name": stock.blood_bank.blood_bank_name,
+            "address": stock.blood_bank.address,
+            "city": stock.blood_bank.city,
+            "pincode": stock.blood_bank.pincode,
+            "contact": stock.blood_bank.contact_number,
+            "blood_group": stock.blood_group,
+            "reported_units": stock.available_units,
+            "updated_at": (
+                stock.last_updated.isoformat(timespec="seconds") + "Z"
+                if stock.last_updated
+                else None
+            ),
+            "stock_is_recent": bool(
+                stock.last_updated and fresh_after <= stock.last_updated <= now
+            ),
+            "availability_confirmed": False,
+        }
+        for stock in rows
+    ]
 
 
 @app.get("/api/blood-banks")
@@ -2494,25 +2990,12 @@ def add_blood_bank():
     city = str(data.get("city") or "").strip()
     contact = str(data.get("contact") or data.get("contact_number") or "").strip()
     email = normalized_email(data.get("email"))
-    phone = str(data.get("phone") or contact).strip()
-    password = str(data.get("password") or "")
 
-    if not all((name, address, city, contact, email, password)):
-        return jsonify(message="Name, address, city, contact, login email and password are required."), 400
-    if len(password) < 8:
-        return jsonify(message="Password must be at least 8 characters long."), 400
-    if User.query.filter_by(email=email).first() or BloodBank.query.filter_by(email=email).first():
+    if not all((name, address, city, contact, email)):
+        return jsonify(message="Name, address, city, contact and email are required."), 400
+    if BloodBank.query.filter_by(email=email).first():
         return jsonify(message="A blood bank with this email already exists."), 409
 
-    user = User(
-        full_name=name,
-        email=email,
-        phone_number=phone,
-        password_hash=generate_password_hash(password),
-        role="blood_bank",
-        city=city,
-        pincode=str(data.get("pincode") or "").strip() or None,
-    )
     bank = BloodBank(
         blood_bank_name=name,
         address=address,
@@ -2525,13 +3008,12 @@ def add_blood_bank():
     for group in ("A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"):
         bank.stocks.append(BloodBankStock(blood_group=group, available_units=0))
     try:
-        db.session.add(user)
         db.session.add(bank)
         db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
-        app.logger.exception("Failed to save blood bank and account to MySQL")
-        return jsonify(message="Could not save blood bank and account to MySQL."), 500
+        app.logger.exception("Failed to save blood bank to MySQL")
+        return jsonify(message="Could not save blood bank to MySQL."), 500
     return jsonify(
         message="Blood bank created successfully.",
         bank={"id": bank.blood_bank_id, "name": bank.blood_bank_name, "email": bank.email},
@@ -2539,48 +3021,24 @@ def add_blood_bank():
 
 
 @app.patch("/api/blood-banks/<int:stock_id>")
-@jwt_required()
+@roles_required("admin")
 def update_blood_bank_stock(stock_id):
-    user = current_user()
     stock = db.session.get(BloodBankStock, stock_id)
-    if user is None:
-        return jsonify(message="User not found."), 401
     if stock is None:
         return jsonify(message="Blood bank stock record not found."), 404
-    if user.role == "blood_bank":
-        if normalized_email(stock.blood_bank.email) != user.email:
-            return jsonify(message="You cannot update this blood bank."), 403
-    elif user.role != "admin":
-        return jsonify(message="You are not authorized to update blood bank stock."), 403
 
     data = json_body()
-    if "units" in data and user.role != "blood_bank":
-        return jsonify(message="Only blood banks can update stock details."), 403
     bank = stock.blood_bank
-    bank_user = None
     email = None
     if data.get("email") is not None:
-        if user.role != "admin":
-            return jsonify(message="Only admins can change the login email."), 403
         email = normalized_email(data["email"])
         if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
-            return jsonify(message="Enter a valid login email."), 400
-        bank_user = User.query.filter(
-            db.func.lower(User.email) == normalized_email(bank.email)
-        ).first()
-        if bank_user is None:
-            return jsonify(message="Blood bank login account was not found."), 409
-        if (
-            User.query.filter(
-                db.func.lower(User.email) == email,
-                User.user_id != bank_user.user_id,
-            ).first()
-            or BloodBank.query.filter(
-                db.func.lower(BloodBank.email) == email,
-                BloodBank.blood_bank_id != bank.blood_bank_id,
-            ).first()
-        ):
-            return jsonify(message="An account with this email already exists."), 409
+            return jsonify(message="Enter a valid contact email."), 400
+        if BloodBank.query.filter(
+            db.func.lower(BloodBank.email) == email,
+            BloodBank.blood_bank_id != bank.blood_bank_id,
+        ).first():
+            return jsonify(message="A blood bank with this email already exists."), 409
 
     try:
         units = int(data.get("units", stock.available_units))
@@ -2598,9 +3056,8 @@ def update_blood_bank_stock(stock_id):
     ):
         if data.get(key) is not None:
             setattr(bank, attribute, str(data[key]).strip())
-    if email is not None and bank_user is not None:
+    if email is not None:
         bank.email = email
-        bank_user.email = email
     try:
         db.session.commit()
     except SQLAlchemyError:

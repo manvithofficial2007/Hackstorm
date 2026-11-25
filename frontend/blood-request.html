@@ -11,77 +11,96 @@
   <link rel="stylesheet" href="css/forms.css" />
 </head>
 <body>
-
-<!-- NAVBAR -->
 <nav class="navbar">
-  <div class="container navbar-inner request-navbar-inner">
+  <div class="container navbar-inner">
     <a class="navbar-brand" href="index.html">
       <span class="brand-icon" aria-hidden="true"><i data-lucide="droplet"></i></span>
       Blood Bridge
     </a>
     <ul class="navbar-nav">
       <li><a class="nav-link" href="index.html">Home</a></li>
-      <li><a class="nav-link" data-auth-hide="true" href="blood-banks.html">Find Blood</a></li>
-      <li><a class="nav-link" data-auth-hide="true" href="donor-register.html">Become a Donor</a></li>
     </ul>
     <div class="navbar-actions">
-      <a id="nav-login" class="nav-login btn btn-outline btn-sm" href="login.html">Log In</a>
-      <a class="nav-signup btn btn-primary btn-sm" href="register.html">Sign Up</a>
+      <a class="nav-login btn btn-outline btn-sm" href="login.html">Donor Log In</a>
     </div>
-    <button class="hamburger" id="hamburger" aria-label="Open menu"><span></span><span></span><span></span></button>
   </div>
 </nav>
-<div class="nav-overlay" id="nav-overlay">
-  <a class="nav-link" href="index.html">Home</a>
-  <a class="nav-link" data-auth-hide="true" href="blood-banks.html">Find Blood</a>
-  <a class="nav-link" data-auth-hide="true" href="donor-register.html">Become a Donor</a>
-  <div class="navbar-actions"><a class="nav-login btn btn-outline" href="login.html">Log In</a></div>
-</div>
 
-<main class="form-page">
+<main class="form-page compact-form-page">
   <div class="container">
+    <div class="form-card compact-form-card">
+      <a class="auth-logo" href="index.html">
+        <span class="brand-icon" aria-hidden="true"><i data-lucide="droplet"></i></span>
+        Blood Bridge
+      </a>
 
-    <!-- Progress steps -->
-    <div class="request-steps">
-      <div id="step-ind-1" class="request-step">
-        <span>1</span>
-        Find Blood Banks
-      </div>
-      <div class="request-step-connector"></div>
-      <div id="step-ind-2" class="request-step">
-        <span>2</span>
-        Notify Donors
-      </div>
-    </div>
+      <div id="request-alert" class="alert" style="display:none; margin-bottom:20px;" role="alert"></div>
 
-    <!-- ══ STEP 1: Blood group + units + city ══ -->
-    <div id="step1" class="form-card">
-      <h1 class="form-card-title">Find Blood</h1>
-      <p class="form-card-subtitle">Enter the blood group, units needed and city — we'll check registered blood banks first.</p>
+      <form id="blood-request-form" novalidate>
+        <div class="form-section-title">Patient Details</div>
+        <div class="form-grid">
+          <div class="form-group span-2">
+            <label for="patient-name">Patient name <span class="required">*</span></label>
+            <input class="form-control" id="patient-name" name="patient_name" maxlength="150" autocomplete="off" required />
+            <span class="field-error" id="patient-name-error"></span>
+          </div>
+          <div class="form-group">
+            <label for="patient-age">Patient age <span class="required">*</span></label>
+            <input class="form-control" id="patient-age" name="patient_age" type="number" min="0" max="120" required />
+            <span class="field-error" id="patient-age-error"></span>
+          </div>
+          <div class="form-group">
+            <label for="patient-gender">Gender <span class="required">*</span></label>
+            <select class="form-control" id="patient-gender" name="patient_gender" required>
+              <option value="">Select</option>
+              <option value="female">Female</option>
+              <option value="male">Male</option>
+              <option value="non-binary">Non-binary</option>
+              <option value="prefer_not_to_say">Prefer not to say</option>
+            </select>
+            <span class="field-error" id="patient-gender-error"></span>
+          </div>
+          <div class="form-group">
+            <label for="blood-group">Blood group <span class="required">*</span></label>
+            <select class="form-control" id="blood-group" name="blood_group" required>
+              <option value="">Select</option>
+              <option>A+</option><option>A-</option><option>B+</option><option>B-</option>
+              <option>O+</option><option>O-</option><option>AB+</option><option>AB-</option>
+            </select>
+            <span class="field-error" id="blood-group-error"></span>
+          </div>
+          <div class="form-group">
+            <label for="units-required">Units required <span class="required">*</span></label>
+            <input class="form-control" id="units-required" name="units_required" type="number" min="1" max="1000" required />
+            <span class="field-error" id="units-required-error"></span>
+          </div>
+        </div>
 
-      <form id="search-form" novalidate>
+        <div class="form-section-title">Hospital Details</div>
         <div class="form-grid">
           <div class="form-group">
-            <label for="s-blood-group">Blood group needed <span class="required">*</span></label>
-            <select class="form-control" id="s-blood-group" required>
-              <option value="">— Select —</option>
-              <option>A+</option><option>A-</option>
-              <option>B+</option><option>B-</option>
-              <option>O+</option><option>O-</option>
-              <option>AB+</option><option>AB-</option>
-            </select>
-            <span class="field-error" id="s-blood-group-error"></span>
+            <label for="required-by">Required by <span class="required">*</span></label>
+            <input class="form-control" id="required-by" name="required_by" type="date" required />
+            <span class="field-error" id="required-by-error"></span>
           </div>
-
           <div class="form-group">
-            <label for="s-units">Units required <span class="required">*</span></label>
-            <input class="form-control" type="number" id="s-units" placeholder="e.g. 2" min="1" max="10" required />
-            <span class="field-error" id="s-units-error"></span>
+            <label for="hospital-name">Hospital / blood bank name <span class="required">*</span></label>
+            <input class="form-control" id="hospital-name" name="hospital_name" maxlength="200" required />
+            <span class="field-error" id="hospital-name-error"></span>
           </div>
-
           <div class="form-group span-2">
-            <label for="s-city">City <span class="required">*</span></label>
-            <select class="form-control" id="s-city" required>
+            <label for="hospital-address">Hospital address <span class="required">*</span></label>
+            <input class="form-control" id="hospital-address" name="hospital_address" maxlength="255" required />
+            <span class="field-error" id="hospital-address-error"></span>
+          </div>
+          <div class="form-group">
+            <label for="pincode">Pincode <span class="required">*</span></label>
+            <input class="form-control" id="pincode" name="pincode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required />
+            <span class="field-error" id="pincode-error"></span>
+          </div>
+          <div class="form-group">
+            <label for="city">City <span class="required">*</span></label>
+            <select class="form-control" id="city" name="city" autocomplete="address-level2" required>
               <option value="">— Select city —</option>
               <option>Agra</option><option>Ahmedabad</option><option>Amritsar</option>
               <option>Aurangabad</option><option>Bangalore</option><option>Bhopal</option>
@@ -101,133 +120,93 @@
               <option>Udupi</option><option>Vadodara</option><option>Varanasi</option>
               <option>Vijayawada</option><option>Visakhapatnam</option>
             </select>
-            <span class="field-error" id="s-city-error"></span>
+            <span class="field-error" id="city-error"></span>
           </div>
         </div>
 
-        <button type="submit" class="btn btn-primary btn-block btn-lg" style="margin-top:8px;" id="search-btn">
-          Check Blood Bank Availability →
+        <div class="form-section-title">Attender Details</div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="attender-name">Patient’s attender name <span class="required">*</span></label>
+            <input class="form-control" id="attender-name" name="attender_name" maxlength="150" autocomplete="name" required />
+            <span class="field-error" id="attender-name-error"></span>
+          </div>
+          <div class="form-group">
+            <label for="attender-phone">Mobile number <span class="required">*</span></label>
+            <input class="form-control" id="attender-phone" name="attender_phone" type="tel" inputmode="numeric" maxlength="10" autocomplete="tel" required />
+            <span class="field-error" id="attender-phone-error"></span>
+          </div>
+          <div class="form-group span-2">
+            <label for="attender-email">Email address <span class="required">*</span></label>
+            <div class="verification-input-row">
+              <input class="form-control" id="attender-email" name="attender_email" type="email" maxlength="254" autocomplete="email" required />
+              <button type="button" class="btn btn-outline" id="send-email-otp" disabled>Send code</button>
+            </div>
+            <span class="field-error" id="attender-email-error"></span>
+            <small class="text-muted">Verify this email to submit. We’ll also email you if a donor accepts.</small>
+            <div id="email-verification-panel" style="display:none; margin-top:12px;">
+              <label for="email-verification-code">Email verification code <span class="required">*</span></label>
+              <div class="verification-input-row">
+                <input class="form-control" id="email-verification-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" />
+                <button type="button" class="btn btn-outline" id="verify-email-otp">Verify email</button>
+              </div>
+              <small id="email-verification-status" class="field-hint"></small>
+            </div>
+            <p id="email-verified-message" class="field-hint" style="display:none; color:var(--color-success);">Email verified.</p>
+            <input type="hidden" id="email-otp-challenge-id" />
+          </div>
+        </div>
+
+        <div class="form-section-title">Request Information</div>
+        <div class="form-grid">
+          <div class="form-group span-2">
+            <label for="purpose">Purpose <span class="required">*</span></label>
+            <select class="form-control" id="purpose" name="purpose" required>
+              <option value="">Select</option>
+              <option value="surgery">Surgery</option>
+              <option value="accident_emergency">Accident / Emergency</option>
+              <option value="medical_treatment">Medical Treatment</option>
+              <option value="delivery">Delivery</option>
+              <option value="others">Others</option>
+            </select>
+            <span class="field-error" id="purpose-error"></span>
+          </div>
+          <div class="form-group span-2">
+            <label for="notes">Additional notes <span class="text-muted">(optional)</span></label>
+            <textarea class="form-control" id="notes" name="notes" maxlength="2000" rows="3"></textarea>
+            <span class="field-error" id="notes-error"></span>
+          </div>
+        </div>
+
+        <div aria-hidden="true" style="position:absolute;left:-10000px;width:1px;height:1px;overflow:hidden;">
+          <label for="website">Leave this field empty</label>
+          <input id="website" name="website" tabindex="-1" autocomplete="off" />
+        </div>
+        <p class="text-muted" style="font-size:12px; margin:4px 0 16px;">Recent stock reports are not confirmed reservations. Call the blood bank to confirm availability. If no recent matching stock is reported, eligible donors will be notified.</p>
+        <button type="submit" class="btn btn-primary btn-block btn-lg" id="submit-request" disabled>
+          Submit Blood Request
         </button>
       </form>
-    </div>
 
-    <!-- ══ STEP 1 RESULTS: Blood bank list ══ -->
-    <div id="step1-results" style="display:none;">
-      <div class="form-card" style="max-width:100%;">
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:4px; flex-wrap:wrap; gap:12px;">
-          <div>
-            <h2 style="font-size:19px; font-weight:800; margin-bottom:4px;">Blood Bank Availability</h2>
-            <p id="bb-summary-text" style="font-size:14px; color:var(--color-text-muted);"></p>
-          </div>
-          <button class="btn btn-ghost btn-sm" onclick="backToStep1()">← Change Search</button>
+      <section id="request-success" style="display:none;" aria-live="polite">
+        <div style="text-align:center; padding:24px 0 12px;">
+          <div style="font-size:48px; margin-bottom:12px;"><i data-lucide="circle-check"></i></div>
+          <h2 class="form-card-title">Request Submitted</h2>
+          <p id="success-message" class="form-card-subtitle"></p>
         </div>
-
-        <div id="bb-results-loading" style="text-align:center; padding:40px;">
-          <div class="spinner spinner-dark" style="margin:0 auto 12px;"></div>
-          <span style="font-size:14px; color:var(--color-text-muted);">Checking blood banks…</span>
-        </div>
-
-        <div id="bb-results-container" style="display:none; border:1px solid var(--color-border); border-radius:var(--radius-lg); overflow:hidden; margin-top:16px;"></div>
-
-        <!-- No stock → prompt to notify donors -->
-        <div id="no-stock-section" style="display:none; margin-top:24px; padding-top:24px; border-top:1px solid var(--color-border-light);">
-          <div class="alert alert-warning" style="margin-bottom:16px;">
-            <i data-lucide="triangle-alert"></i> No registered blood banks in your city have sufficient stock right now.
-          </div>
-          <p style="font-size:14px; color:var(--color-text-muted); margin-bottom:16px;">
-            Would you like to notify matching donors in your area? They will receive an alert and can choose to respond.
-          </p>
-          <button class="btn btn-primary" onclick="goToStep2()">Notify Donors → Fill Request Details</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- ══ STEP 2: Patient details → notify donors ══ -->
-    <div id="step2" style="display:none;">
-      <div class="form-card">
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; flex-wrap:wrap; gap:12px;">
-          <div>
-            <h2 style="font-size:19px; font-weight:800; margin-bottom:4px;">Notify Donors</h2>
-            <p style="font-size:14px; color:var(--color-text-muted);">Fill in patient details so matching donors know who to help.</p>
-          </div>
-          <button class="btn btn-ghost btn-sm" onclick="backToResults()">← Back to Blood Banks</button>
-        </div>
-
-        <div id="request-alert" class="alert" style="display:none; margin-bottom:20px;" role="alert"></div>
-
-        <form id="blood-request-form" novalidate>
-
-          <div class="form-grid">
-            <div class="form-group span-2">
-              <label for="req-patient-name">Patient name <span class="required">*</span></label>
-              <input class="form-control" type="text" id="req-patient-name" placeholder="Enter the patient's name" maxlength="150" required />
-              <span class="field-error" id="req-patient-name-error"></span>
-              <small class="text-muted">This name is private and will not be shown to donors.</small>
-            </div>
-
-            <div class="form-group">
-              <label for="req-age">Patient age <span class="required">*</span></label>
-              <input class="form-control" type="number" id="req-age" placeholder="Years" min="0" max="120" required />
-              <span class="field-error" id="req-age-error"></span>
-            </div>
-
-            <div class="form-group">
-              <label for="req-contact">Contact number <span class="required">*</span></label>
-              <input class="form-control" type="tel" id="req-contact" placeholder="10-digit mobile" required />
-              <span class="field-error" id="req-contact-error"></span>
-            </div>
-
-            <div class="form-group">
-              <label for="req-urgency">Required blood by <span class="required">*</span></label>
-              <select class="form-control" id="req-urgency" required>
-                <option value="high">ASAP / within 2 hours</option>
-                <option value="medium">Within 6 hours</option>
-                <option value="low">Within 24 hours</option>
-              </select>
-              <span class="field-error" id="req-urgency-error"></span>
-            </div>
-
-            <div class="form-group span-2">
-              <label for="req-hospital">Hospital name <span class="required">*</span></label>
-              <input class="form-control" type="text" id="req-hospital" placeholder="e.g. Apollo Hospital, Chennai" required />
-              <span class="field-error" id="req-hospital-error"></span>
-            </div>
-
-            <div class="form-group span-2">
-              <label for="req-notes">Additional notes</label>
-              <textarea class="form-control" id="req-notes" rows="2" placeholder="Any additional information for donors…"></textarea>
-            </div>
-          </div>
-
-          <button type="submit" class="btn btn-primary btn-block btn-lg" style="margin-top:8px;" id="notify-btn">
-            <i data-lucide="bell"></i> Notify Matching Donors
-          </button>
-        </form>
-      </div>
-    </div>
-
-    <!-- ══ SUCCESS ══ -->
-    <div id="step-success" style="display:none;">
-      <div class="form-card" style="text-align:center; padding:48px 24px;">
-        <div style="font-size:52px; margin-bottom:16px;"><i data-lucide="circle-check"></i></div>
-        <h3 style="font-size:20px; margin-bottom:8px;">Request Submitted!</h3>
-        <p id="request-success-message" style="font-size:14px; color:var(--color-text-muted); margin-bottom:24px;">
-          You can track this request from your dashboard.
-        </p>
-        <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
-          <a class="btn btn-primary" href="requester-dashboard.html">View My Requests</a>
+        <div id="bank-matches"></div>
+        <div style="text-align:center; margin-top:20px;">
           <a class="btn btn-ghost" href="index.html">Go Home</a>
+          <button type="button" class="btn btn-primary" id="new-request">Submit Another Request</button>
         </div>
-      </div>
+      </section>
     </div>
-
   </div>
 </main>
 
 <div id="toast-container" aria-live="polite"></div>
 <script src="js/lucide.min.js"></script>
 <script src="js/api.js"></script>
-<script src="js/auth.js"></script>
 <script src="js/requester.js"></script>
 </body>
 </html>

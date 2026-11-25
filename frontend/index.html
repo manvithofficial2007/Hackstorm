@@ -28,10 +28,9 @@
     </ul>
 
     <div class="navbar-actions">
-      <a id="nav-login" class="nav-login btn btn-outline btn-sm" href="login.html">Log In</a>
-      <a class="nav-signup btn btn-primary btn-sm" href="register.html">Sign Up</a>
+      <a id="nav-login" class="nav-login btn btn-outline btn-sm" href="login.html">Donor Log In</a>
       <div id="nav-user-menu" class="nav-user-menu" style="display:none; align-items:center; gap:10px;">
-        <a class="nav-dashboard-link" href="requester-dashboard.html">Hello, <strong class="nav-user-name" id="nav-user-name"></strong></a>
+        <a class="nav-dashboard-link" href="index.html">Hello, <strong class="nav-user-name" id="nav-user-name"></strong></a>
         <button class="btn btn-ghost btn-sm btn-logout" onclick="logout()">Log Out</button>
       </div>
     </div>
@@ -45,13 +44,10 @@
 <!-- Mobile nav overlay -->
 <div class="nav-overlay" id="nav-overlay" role="dialog" aria-label="Mobile navigation">
   <a class="nav-link" href="index.html">Home</a>
-  <a class="nav-link" data-auth-hide="true" href="blood-banks.html">Find Blood</a>
-  <a class="nav-link" data-auth-hide="true" href="donor-register.html">Become a Donor</a>
   <div class="navbar-actions" style="flex-direction:column; align-items:stretch; gap:10px; margin-top:12px;">
-    <a class="nav-login btn btn-outline" href="login.html">Log In</a>
-    <a class="nav-signup btn btn-primary" href="register.html">Sign Up</a>
+    <a class="nav-login btn btn-outline" href="login.html">Donor Log In</a>
     <div class="nav-user-menu" style="display:none; flex-direction:column; gap:10px;">
-      <a class="nav-dashboard-link" href="requester-dashboard.html">Hello, <strong class="nav-user-name" id="nav-user-name-mobile"></strong></a>
+      <a class="nav-dashboard-link" href="index.html">Hello, <strong class="nav-user-name" id="nav-user-name-mobile"></strong></a>
       <button class="btn btn-ghost btn-logout" onclick="logout()">Log Out</button>
     </div>
   </div>
@@ -93,7 +89,7 @@
           Register as Donor
           <svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16" aria-hidden="true"><path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd"/></svg>
         </a>
-        <a class="btn btn-outline btn-lg bb-btn-request bb-ripple" data-role-hide="donor" href="login.html?role=requester&amp;next=blood-request.html" onclick="handleHomeRequestBloodClick(event)">
+        <a class="btn btn-outline btn-lg bb-btn-request bb-ripple" href="blood-request.html">
           <svg viewBox="0 0 20 20" fill="currentColor" width="18" height="18" aria-hidden="true"><path d="M9 6a3 3 0 11-6 0 3 3 0 016 0zM17 6a3 3 0 11-6 0 3 3 0 016 0zM12.93 17c.046-.327.07-.66.07-1a6.97 6.97 0 00-1.5-4.33A5 5 0 0119 16v1h-6.07zM6 11a5 5 0 015 5v1H1v-1a5 5 0 015-5z"/></svg>
           Request Blood
           <svg viewBox="0 0 20 20" fill="currentColor" width="16" height="16" aria-hidden="true"><path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd"/></svg>
@@ -197,7 +193,7 @@
         </div>
         <h3 class="bb-feat-title">Support Patients</h3>
         <p class="bb-feat-desc">Be the reason someone gets a second chance.</p>
-        <a class="bb-feat-link" data-role-hide="donor" href="login.html?role=requester&amp;next=blood-request.html" onclick="handleHomeRequestBloodClick(event)">Request blood →</a>
+        <a class="bb-feat-link" href="blood-request.html">Request blood →</a>
       </div>
 
       <div class="bb-feat-card bb-reveal" style="--reveal-delay:0.3s">
@@ -209,7 +205,7 @@
         </div>
         <h3 class="bb-feat-title">Safe &amp; Reliable</h3>
         <p class="bb-feat-desc">Trusted platform for blood donation and requests.</p>
-        <a class="bb-feat-link" href="register.html">Join now →</a>
+        <a class="bb-feat-link" href="donor-register.html">Join now →</a>
       </div>
 
     </div>

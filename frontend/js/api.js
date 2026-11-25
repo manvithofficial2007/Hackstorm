@@ -53,7 +53,12 @@ async function apiFetch(endpoint, options = {}) {
       redirectHome();
     }
 
-    return { ok: res.ok, status: res.status, data };
+    return {
+      ok: res.ok,
+      status: res.status,
+      data,
+      retryAfter: Number(res.headers.get('Retry-After')) || 0,
+    };
   } catch (err) {
     console.error('API request failed:', err);
     return { ok: false, status: 0, data: { message: 'Network error. Please try again.' } };
@@ -195,25 +200,28 @@ async function apiCompleteRequest(requestId, donorId) {
   return apiPatch(`/blood-requests/${requestId}/complete`, { donor_id: donorId });
 }
 
-/* Requester */
-async function apiGetMyRequests(role) {
-  const query = role ? `?role=${encodeURIComponent(role)}` : '';
-  return apiGet(`/blood-requests/mine${query}`);
+async function apiMarkDonorNotDonated(requestId, donorId) {
+  return apiPatch(`/blood-requests/${requestId}/not-donated`, { donor_id: donorId });
+}
+
+/* Blood requests */
+async function apiGetMyDonorRequests() {
+  return apiGet('/blood-requests/mine?role=donor');
 }
 
 async function apiSubmitBloodRequest(payload) {
   return apiPost('/blood-requests', payload);
 }
 
-async function apiCancelRequest(requestId) {
-  return apiPatch(`/blood-requests/${requestId}/cancel`, {});
+async function apiSendBloodRequestEmailOtp(email, website = '') {
+  return apiPost('/blood-requests/email-otp', { email, website });
 }
 
-async function apiRaiseRequestAgain(requestId, donorId, idempotencyKey) {
-  return apiFetch(`/blood-requests/${requestId}/raise-again`, {
-    method: 'POST',
-    headers: { 'Idempotency-Key': idempotencyKey },
-    body: JSON.stringify({ donor_id: donorId }),
+async function apiVerifyBloodRequestEmailOtp(email, challengeId, code) {
+  return apiPost('/blood-requests/email-otp/verify', {
+    email,
+    challenge_id: challengeId,
+    code
   });
 }
 
@@ -288,18 +296,4 @@ async function apiGetMedicalOfficerDocument(id, documentType) {
     console.error('Document request failed:', error);
     return { ok: false, status: 0, data: { message: 'Network error. Please try again.' } };
   }
-}
-
-/**
- * Register a new blood_bank user account then create the blood bank record.
- * Returns { ok, user, bank, error } — caller shows credentials on success.
- */
-async function apiRegisterBloodBank({ name, email, password, address, city, contact }) {
-  const result = await apiPost('/blood-banks', {
-    name, email, password, address, city, contact,
-  });
-  if (!result.ok) {
-    return { ok: false, error: result.data?.message || 'Failed to register blood bank.' };
-  }
-  return { ok: true, user: { email, password }, bank: result.data };
 }

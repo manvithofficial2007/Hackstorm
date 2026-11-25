@@ -44,6 +44,29 @@ class BrevoEmailTests(unittest.TestCase):
         )
         self.assertEqual(payload["subject"], "Blood request")
         self.assertIn("A request matches your profile.", payload["textContent"])
+        self.assertNotIn("htmlContent", payload)
+
+    def test_sends_html_alternative_through_brevo_api(self):
+        message = EmailMessage()
+        message["Subject"] = "Blood request"
+        message.set_content("Blood group: O+")
+        message.add_alternative("<strong>Blood group: O+</strong>", subtype="html")
+
+        response = MagicMock()
+        response.__enter__.return_value.status = 201
+        with patch("app.urllib.request.urlopen", return_value=response) as urlopen:
+            status = _send_brevo_email(
+                "test-api-key",
+                "notify@example.com",
+                "donor@example.com",
+                message,
+                10,
+            )
+
+        self.assertEqual(status, 201)
+        payload = json.loads(urlopen.call_args.args[0].data.decode("utf-8"))
+        self.assertEqual(payload["textContent"], "Blood group: O+\n")
+        self.assertEqual(payload["htmlContent"], "<strong>Blood group: O+</strong>\n")
 
     def test_blood_request_email_does_not_disclose_requested_units(self):
         donor = SimpleNamespace()
@@ -58,8 +81,10 @@ class BrevoEmailTests(unittest.TestCase):
             request_id=55,
             blood_group="O+",
             required_units=3,
+            hospital_name="City Hospital",
             city="Delhi",
             urgency="high",
+            required_by=None,
         )
 
         with (
@@ -81,7 +106,8 @@ class BrevoEmailTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "sent")
         message = send_email.call_args.args[3]
-        self.assertNotIn("unit", message.get_content().lower())
+        plain_body = message.get_body(preferencelist=("plain",))
+        self.assertNotIn("unit", plain_body.get_content().lower())
 
 
 if __name__ == "__main__":

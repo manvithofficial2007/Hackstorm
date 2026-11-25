@@ -648,7 +648,9 @@ async function loadDonationHistory(silent = false) {
   }
 
   const donorRequests = result.data.filter(r =>
-    ['accepted', 'completed', 'not_eligible'].includes(r.donor_status || r.status)
+    ['accepted', 'completed', 'not_eligible', 'not_donated'].includes(
+      r.donor_status || r.status
+    )
   );
   const acceptedCount = donorRequests.filter(r =>
     ['accepted', 'completed'].includes(r.donor_status || r.status)
@@ -681,6 +683,8 @@ async function loadDonationHistory(silent = false) {
           ? 'Contact the attender to coordinate'
           : (req.donor_status || req.status) === 'not_eligible'
             ? 'Requester marked you not eligible for this request'
+            : (req.donor_status || req.status) === 'not_donated'
+              ? 'Released'
             : '—'}</td>
       </tr>
     `).join('');
@@ -692,6 +696,7 @@ function requestStatusBadge(status) {
     accepted: '<span class="badge badge-pending">Accepted</span>',
     completed: '<span class="badge badge-info">Completed</span>',
     not_eligible: '<span class="badge badge-cancelled">Not eligible</span>',
+    not_donated: '<span class="badge badge-cancelled">Not donated</span>',
   };
   return labels[status] || `<span class="badge">${escHtml(status)}</span>`;
 }

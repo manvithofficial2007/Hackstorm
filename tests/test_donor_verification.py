@@ -242,6 +242,10 @@ class DonorVerificationTests(unittest.TestCase):
         )
         self.assertEqual(payload["accepted_donors"][0]["status"], "not_donated")
         self.assertEqual(payload["matched_units"], 0)
+        donor_payload = blood_bridge.serialize_request(
+            record, viewer_role="donor", viewer_user_id=2
+        )
+        self.assertEqual(donor_payload["donor_status"], "not_donated")
 
     def test_donor_age_limit_is_strictly_over_18_and_under_65(self):
         self.assertFalse(blood_bridge.donor_age_is_valid(18))

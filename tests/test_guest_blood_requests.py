@@ -189,8 +189,15 @@ class GuestBloodRequestTests(unittest.TestCase):
         self.assertEqual(response.json["challenge_id"], challenge.challenge_id)
         self.assertEqual(response.json["resend_after"], 60)
         message = send_email.call_args.args[0][0][1]
-        code = message.get_content().split("verification code is ")[1][:6]
+        plain_body = message.get_body(preferencelist=("plain",))
+        code = plain_body.get_content().split("verification code is ")[1][:6]
         self.assertRegex(code, r"^\d{6}$")
+        html_body = message.get_body(preferencelist=("html",))
+        self.assertIsNotNone(html_body)
+        html_content = html_body.get_content()
+        self.assertIn('class="otp-code"', html_content)
+        self.assertIn(code, html_content)
+        self.assertIn("Do not share this code with anyone.", html_content)
         self.assertEqual(
             challenge.code_hash,
             blood_bridge.request_email_otp_hash(

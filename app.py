@@ -2010,11 +2010,53 @@ def send_blood_request_email_otp():
     message["To"] = email
     message["Subject"] = "Your Blood Bridge verification code"
     message.set_content(
+        "Please verify your email address.\n\n"
         f"Your Blood Bridge verification code is {code}.\n\n"
-        f"It expires in {REQUEST_EMAIL_OTP_TTL_MINUTES} minutes. "
-        "Enter this code on the request form to verify your email address. "
-        "If you did not request this code, you can ignore this message."
+        f"This code expires in {REQUEST_EMAIL_OTP_TTL_MINUTES} minutes and can "
+        "only be used once. Enter it on the request form to verify your email "
+        "address.\n\n"
+        "Do not share this code with anyone. Blood Bridge staff will never ask "
+        "you for it by phone or email.\n\n"
+        "If you did not request this code, you can ignore this message.\n\n"
+        "Blood Bridge"
     )
+    html_content = f"""\
+<!doctype html>
+<html>
+  <body style="margin:0;padding:24px 12px;background:#f3f4f6;font-family:Arial,sans-serif;color:#202124;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;border:1px solid #e1e4e8;border-radius:8px;background:#ffffff;">
+            <tr>
+              <td style="padding:28px 32px;">
+                <p style="margin:0 0 20px;font-size:22px;font-weight:700;">Please verify your email address</p>
+                <p style="margin:0 0 18px;font-size:15px;line-height:1.6;">Use this code to verify your email for your Blood Bridge request:</p>
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 20px;">
+                  <tr>
+                    <td class="otp-code" align="center" style="border:1px solid #d6dbe1;border-radius:6px;background:#f8fafc;padding:18px 12px;color:#2457c5;font-family:Arial,sans-serif;font-size:32px;font-weight:700;letter-spacing:8px;">
+                      {code}
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">This code expires in <strong>{REQUEST_EMAIL_OTP_TTL_MINUTES} minutes</strong> and can only be used once.</p>
+                <p style="margin:0 0 14px;font-size:14px;line-height:1.6;"><strong>Do not share this code with anyone.</strong> Blood Bridge staff will never ask you for it by phone or email.</p>
+                <p style="margin:0;font-size:14px;line-height:1.6;">Enter the code on the request form to verify your email address.</p>
+              </td>
+            </tr>
+            <tr>
+              <td style="border-top:1px solid #e1e4e8;padding:18px 32px;color:#6b7280;font-size:12px;line-height:1.6;">
+                If you did not request this code, you can ignore this email.<br>
+                Blood Bridge
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>"""
+    message.add_alternative(html_content, subtype="html")
     delivery = send_email_messages([("requester", message)], "email-verification")
     if delivery.get("status") != "sent" or delivery.get("sent") != 1:
         try:

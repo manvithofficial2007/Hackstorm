@@ -44,7 +44,7 @@ class GuestBloodRequestTests(unittest.TestCase):
             consumed_at=None,
         )
 
-    def test_lifelink_lookup_uses_server_secret_and_returns_bank_contact(self):
+    def test_lifelink_lookup_uses_public_get_endpoints_and_returns_bank_contact(self):
         def response(payload):
             mocked_response = MagicMock()
             mocked_response.__enter__.return_value = mocked_response
@@ -95,14 +95,11 @@ class GuestBloodRequestTests(unittest.TestCase):
         self.assertEqual(matches[0]["reported_units"], 5)
         availability_request = urlopen.call_args_list[0].args[0]
         self.assertIn("blood_group=O%2B", availability_request.full_url)
-        self.assertEqual(
-            availability_request.get_header("Authorization"),
-            "Bearer test-lifelink-secret",
-        )
+        self.assertIsNone(availability_request.get_header("Authorization"))
         profile_request = urlopen.call_args_list[1].args[0]
         self.assertIsNone(profile_request.get_header("Authorization"))
 
-    def test_lifelink_defaults_to_configured_production_service(self):
+    def test_lifelink_uses_configured_production_service_without_a_secret(self):
         mocked_response = MagicMock()
         mocked_response.__enter__.return_value = mocked_response
         mocked_response.read.return_value = b'{"success": true}'
@@ -110,8 +107,8 @@ class GuestBloodRequestTests(unittest.TestCase):
             patch.dict(
                 os.environ,
                 {
-                    "LIFELINK_BASE_URL": "",
-                    "LIFELINK_API_SECRET": "test-lifelink-secret",
+                    "LIFELINK_BASE_URL": "https://lifelink-blood-bank.onrender.com",
+                    "LIFELINK_API_SECRET": "",
                 },
             ),
             patch("app.urllib.request.urlopen", return_value=mocked_response) as urlopen,
@@ -127,6 +124,18 @@ class GuestBloodRequestTests(unittest.TestCase):
                 "https://lifelink-blood-bank.onrender.com/api/v1/"
             )
         )
+        self.assertIsNone(urlopen.call_args.args[0].get_header("Authorization"))
+
+    def test_lifelink_lookup_is_disabled_without_a_base_url(self):
+        with patch.dict(
+            os.environ,
+            {"LIFELINK_BASE_URL": "", "LIFELINK_API_SECRET": "unused-secret"},
+        ):
+            matches = blood_bridge.lifelink_blood_bank_candidates(
+                "O+", "Mangaluru", 2
+            )
+
+        self.assertEqual(matches, [])
 
     def test_guest_request_uses_lifelink_matches_before_notifying_donors(self):
         added = []
@@ -165,7 +174,8 @@ class GuestBloodRequestTests(unittest.TestCase):
             patch(
                 "app.lifelink_blood_bank_candidates",
                 side_effect=blood_bridge.LifeLinkApiError(
-                    "LifeLink rejected the API credentials."
+                    "LifeLink denied the public GET request (HTTP 401); "
+                    "verify that the endpoint is public."
                 ),
             ),
             patch.object(blood_bridge.db.session, "add") as add,
@@ -173,7 +183,7 @@ class GuestBloodRequestTests(unittest.TestCase):
             response = self.client.post("/api/blood-requests", json=self.valid_payload())
 
         self.assertEqual(response.status_code, 502)
-        self.assertIn("LifeLink rejected the API credentials", response.json["message"])
+        self.assertIn("LifeLink denied the public GET request", response.json["message"])
         add.assert_not_called()
 
     def test_guest_request_is_saved_with_private_contact_and_secure_reference(self):

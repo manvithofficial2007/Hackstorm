@@ -43,19 +43,18 @@ $env:MYSQL_PORT = "3306"
 $env:MYSQL_USER = "root"
 $env:MYSQL_PASSWORD = "YOUR_MYSQL_PASSWORD"
 $env:MYSQL_DATABASE = "blood_bridge"
-# Optional LifeLink inventory API (use the LifeLink computer's LAN IP)
+# Optional public LifeLink inventory API (use the LifeLink computer's LAN IP)
 $env:LIFELINK_BASE_URL = "http://192.168.1.25:5001"
-$env:LIFELINK_API_SECRET = "YOUR_LIFELINK_API_SECRET"
 python app.py
 ```
 
 Keep that PowerShell window open while using the app. The environment settings apply to that window only. Do not put database credentials in frontend files or commit them to source control.
 
-LifeLink integration is optional. When `LIFELINK_API_SECRET` is configured, Blood Bridge calls `GET /api/v1/inventory/availability` with the request's blood group and city, then reads the public `GET /api/v1/blood-bank/profile` endpoint for the bank's phone number. The base URL defaults to `https://lifelink-blood-bank.onrender.com`; set `LIFELINK_BASE_URL` to override it for local development or another host. The profile should return the phone as `phone`, `phone_number`, `contact`, or `contact_number`, either in the response or its `blood_bank`/`profile` object. The LifeLink inventory response should include `success`, `total_available_units`, and the `blood_bank` name. The API secret is sent only from the Flask backend.
+LifeLink integration is optional. Set `LIFELINK_BASE_URL` to enable it. Blood Bridge calls the public `GET /api/v1/inventory/availability` endpoint with the request's blood group and city, then reads the public `GET /api/v1/blood-bank/profile` endpoint for the bank's phone number. No API secret is sent. The profile should return the phone as `phone`, `phone_number`, `contact`, or `contact_number`, either in the response or its `blood_bank`/`profile` object. The LifeLink inventory response should include `success`, `total_available_units`, and the `blood_bank` name.
 
-For two computers on the same LAN, replace `192.168.1.25` with the LifeLink computer's LAN IP, configure LifeLink to listen on `0.0.0.0:5001`, and allow port 5001 through that computer's firewall. `127.0.0.1` only works when both apps run on the same computer. Use HTTPS or a trusted VPN when sending the API secret across a network; do not expose the development server directly to the public internet. Restart Flask after changing these environment variables.
+For two computers on the same LAN, replace `192.168.1.25` with the LifeLink computer's LAN IP, configure LifeLink to listen on `0.0.0.0:5001`, and allow port 5001 through that computer's firewall. `127.0.0.1` only works when both apps run on the same computer. Use HTTPS or a trusted VPN when accessing contact details across a network; do not expose the development server directly to the public internet. Restart Flask after changing these environment variables.
 
-For the hosted Blood Bridge service, add `LIFELINK_API_SECRET` to the Blood Bridge service's Render environment, using the same secret LifeLink expects in its `Authorization: Bearer` header. The production LifeLink URL is already the default; set `LIFELINK_BASE_URL` in Render only if you need to override it. Save the environment change and redeploy/restart Blood Bridge.
+For the hosted Blood Bridge service, set `LIFELINK_BASE_URL=https://lifelink-blood-bank.onrender.com` in the Blood Bridge service's Render environment. No `LIFELINK_API_SECRET` is required for these read-only endpoints. Save the environment change and redeploy/restart Blood Bridge.
 
 On startup, Flask checks the MySQL connection and verifies the database schema. If the check succeeds, open:
 

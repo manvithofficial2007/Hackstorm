@@ -39,7 +39,6 @@ REQUEST_EMAIL_OTP_TTL_MINUTES = 10
 REQUEST_EMAIL_OTP_RESEND_SECONDS = 60
 REQUEST_EMAIL_OTP_MAX_ATTEMPTS = 5
 REQUEST_TRACKING_SESSION_TTL_SECONDS = 15 * 60
-LIFELINK_DEFAULT_BASE_URL = "https://lifelink-blood-bank.onrender.com"
 VALID_GENDERS = {"female", "male", "non-binary", "prefer_not_to_say"}
 DONOR_CONSENT_FIELDS = ("consent_9",)
 ALLOWED_DOCUMENTS = {
@@ -3576,16 +3575,13 @@ class LifeLinkApiError(RuntimeError):
     pass
 
 
-def lifelink_api_json(path, params=None, authenticated=True):
+def lifelink_api_json(path, params=None):
     configured_base_url = os.getenv("LIFELINK_BASE_URL", "").strip()
-    api_secret = os.getenv("LIFELINK_API_SECRET", "").strip()
-    if not configured_base_url and not api_secret:
-        return None
-    if authenticated and not api_secret:
+    if not configured_base_url:
         raise LifeLinkApiError(
-            "Set LIFELINK_API_SECRET in the backend environment."
+            "Set LIFELINK_BASE_URL in the backend environment."
         )
-    base_url = (configured_base_url or LIFELINK_DEFAULT_BASE_URL).rstrip("/")
+    base_url = configured_base_url.rstrip("/")
 
     parsed_base_url = urllib.parse.urlsplit(base_url)
     if (
@@ -3602,8 +3598,6 @@ def lifelink_api_json(path, params=None, authenticated=True):
     if params:
         url = f"{url}?{urllib.parse.urlencode(params)}"
     headers = {"Accept": "application/json"}
-    if authenticated:
-        headers["Authorization"] = f"Bearer {api_secret}"
     api_request = urllib.request.Request(url, headers=headers, method="GET")
 
     try:
@@ -3612,7 +3606,8 @@ def lifelink_api_json(path, params=None, authenticated=True):
     except urllib.error.HTTPError as error:
         if error.code in {401, 403}:
             raise LifeLinkApiError(
-                "LifeLink rejected the API credentials."
+                f"LifeLink denied the public GET request (HTTP {error.code}); "
+                "verify that the endpoint is public."
             ) from error
         raise LifeLinkApiError(
             f"LifeLink returned HTTP {error.code}."
@@ -3631,8 +3626,7 @@ def lifelink_api_json(path, params=None, authenticated=True):
 
 def lifelink_blood_bank_candidates(blood_group, city, required_units):
     base_url = os.getenv("LIFELINK_BASE_URL", "").strip()
-    api_secret = os.getenv("LIFELINK_API_SECRET", "").strip()
-    if not base_url and not api_secret:
+    if not base_url:
         return []
 
     availability = lifelink_api_json(
@@ -3657,9 +3651,8 @@ def lifelink_blood_bank_candidates(blood_group, city, required_units):
         raise LifeLinkApiError("LifeLink returned invalid blood-bank details.")
     profile_payload = lifelink_api_json(
         "blood-bank/profile",
-        authenticated=False,
     )
-    if profile_payload is None or profile_payload.get("success") is False:
+    if profile_payload.get("success") is False:
         raise LifeLinkApiError("LifeLink could not return the blood-bank profile.")
     profile = profile_payload.get("blood_bank") or profile_payload.get("profile") or profile_payload
     if not isinstance(profile, dict):

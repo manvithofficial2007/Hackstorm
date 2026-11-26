@@ -102,6 +102,32 @@ class GuestBloodRequestTests(unittest.TestCase):
         profile_request = urlopen.call_args_list[1].args[0]
         self.assertIsNone(profile_request.get_header("Authorization"))
 
+    def test_lifelink_defaults_to_configured_production_service(self):
+        mocked_response = MagicMock()
+        mocked_response.__enter__.return_value = mocked_response
+        mocked_response.read.return_value = b'{"success": true}'
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "LIFELINK_BASE_URL": "",
+                    "LIFELINK_API_SECRET": "test-lifelink-secret",
+                },
+            ),
+            patch("app.urllib.request.urlopen", return_value=mocked_response) as urlopen,
+        ):
+            payload = blood_bridge.lifelink_api_json(
+                "inventory/availability",
+                {"blood_group": "O+", "city": "Mangaluru"},
+            )
+
+        self.assertTrue(payload["success"])
+        self.assertTrue(
+            urlopen.call_args.args[0].full_url.startswith(
+                "https://lifelink-blood-bank.onrender.com/api/v1/"
+            )
+        )
+
     def test_guest_request_uses_lifelink_matches_before_notifying_donors(self):
         added = []
         execute_result = MagicMock()

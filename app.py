@@ -39,6 +39,7 @@ REQUEST_EMAIL_OTP_TTL_MINUTES = 10
 REQUEST_EMAIL_OTP_RESEND_SECONDS = 60
 REQUEST_EMAIL_OTP_MAX_ATTEMPTS = 5
 REQUEST_TRACKING_SESSION_TTL_SECONDS = 15 * 60
+LIFELINK_DEFAULT_BASE_URL = "https://lifelink-blood-bank.onrender.com"
 VALID_GENDERS = {"female", "male", "non-binary", "prefer_not_to_say"}
 DONOR_CONSENT_FIELDS = ("consent_9",)
 ALLOWED_DOCUMENTS = {
@@ -3576,14 +3577,15 @@ class LifeLinkApiError(RuntimeError):
 
 
 def lifelink_api_json(path, params=None, authenticated=True):
-    base_url = os.getenv("LIFELINK_BASE_URL", "").strip().rstrip("/")
+    configured_base_url = os.getenv("LIFELINK_BASE_URL", "").strip()
     api_secret = os.getenv("LIFELINK_API_SECRET", "").strip()
-    if not base_url and not api_secret:
+    if not configured_base_url and not api_secret:
         return None
-    if not base_url or (authenticated and not api_secret):
+    if authenticated and not api_secret:
         raise LifeLinkApiError(
-            "Set both LIFELINK_BASE_URL and LIFELINK_API_SECRET in the backend environment."
+            "Set LIFELINK_API_SECRET in the backend environment."
         )
+    base_url = (configured_base_url or LIFELINK_DEFAULT_BASE_URL).rstrip("/")
 
     parsed_base_url = urllib.parse.urlsplit(base_url)
     if (

@@ -3649,14 +3649,22 @@ def lifelink_blood_bank_candidates(blood_group, city, required_units):
     summary = availability.get("blood_bank") or {}
     if not isinstance(summary, dict):
         raise LifeLinkApiError("LifeLink returned invalid blood-bank details.")
-    profile_payload = lifelink_api_json(
-        "blood-bank/profile",
-    )
-    if profile_payload.get("success") is False:
-        raise LifeLinkApiError("LifeLink could not return the blood-bank profile.")
-    profile = profile_payload.get("blood_bank") or profile_payload.get("profile") or profile_payload
-    if not isinstance(profile, dict):
-        raise LifeLinkApiError("LifeLink returned invalid blood-bank profile details.")
+
+    profile = {}
+    try:
+        profile_payload = lifelink_api_json("blood-bank/profile")
+        if profile_payload.get("success") is False:
+            raise LifeLinkApiError("LifeLink could not return the blood-bank profile.")
+        profile = (
+            profile_payload.get("blood_bank")
+            or profile_payload.get("profile")
+            or profile_payload
+        )
+        if not isinstance(profile, dict):
+            raise LifeLinkApiError("LifeLink returned invalid blood-bank profile details.")
+    except LifeLinkApiError as error:
+        app.logger.warning("LifeLink profile lookup failed: %s", error)
+        profile = {}
 
     def profile_value(*keys):
         for source in (profile, summary):
@@ -3666,16 +3674,10 @@ def lifelink_blood_bank_candidates(blood_group, city, required_units):
                     return str(value).strip()
         return ""
 
-    name = profile_value("name", "blood_bank_name")
+    name = profile_value("name", "blood_bank_name") or "LifeLink Blood Bank"
     contact = profile_value(
         "contact_number", "phone_number", "phone", "contact"
     )
-    if not name:
-        raise LifeLinkApiError("LifeLink did not return the blood-bank name.")
-    if not contact:
-        raise LifeLinkApiError(
-            "LifeLink profile did not return a blood-bank phone number."
-        )
 
     return [
         {

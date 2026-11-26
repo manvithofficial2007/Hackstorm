@@ -239,6 +239,79 @@ textarea.form-control {
   margin-bottom: 28px;
 }
 
+.request-bank-results {
+  margin-top: 24px;
+}
+
+.request-bank-results__heading {
+  margin: 0 0 6px;
+  font-size: 17px;
+}
+
+.request-bank-match {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px;
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.request-bank-match + .request-bank-match {
+  margin-top: 10px;
+}
+
+.request-bank-match__main {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.request-bank-match__name {
+  font-size: 15px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.request-bank-match__location,
+.request-bank-match__phone {
+  color: var(--color-text-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.request-bank-match__actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.request-bank-match__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  color: var(--color-success);
+  background: var(--color-success-light);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.request-bank-match__status::before {
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+  content: "";
+}
+
 .form-page.compact-form-page {
   min-height: 100vh;
   padding: 32px 16px;
@@ -381,4 +454,10 @@ textarea.form-control {
 
 @media (max-width: 600px) {
   .form-card.compact-form-card { padding: 28px 20px; }
+  .request-bank-match { align-items: stretch; flex-direction: column; }
+  .request-bank-match__actions {
+    align-items: flex-start;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
 }

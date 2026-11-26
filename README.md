@@ -50,11 +50,13 @@ python app.py
 
 Keep that PowerShell window open while using the app. The environment settings apply to that window only. Do not put database credentials in frontend files or commit them to source control.
 
-LifeLink integration is optional. Set `LIFELINK_BASE_URL` to enable it. Blood Bridge calls the public `GET /api/v1/inventory/availability` endpoint with the request's blood group and city, then reads the public `GET /api/v1/blood-bank/profile` endpoint for the bank's phone number. No API secret is sent. The profile should return the phone as `phone`, `phone_number`, `contact`, or `contact_number`, either in the response or its `blood_bank`/`profile` object. The LifeLink inventory response should include `success`, `total_available_units`, and the `blood_bank` name.
+LifeLink integration is optional. Set `LIFELINK_BASE_URL` to enable it. When a requester submits a blood request, Blood Bridge calls the public `GET /api/v1/inventory/availability` endpoint with the request's blood group and city. If the reported stock meets the requested quantity, the bank is shown in the request result and donors are not notified. If it does not, eligible donors are notified by email. The public `GET /api/v1/blood-bank/profile` endpoint is used for bank contact details when available; a missing profile does not block a verified availability match. No API secret is sent. The availability response should include `success` and `total_available_units`.
 
 For two computers on the same LAN, replace `192.168.1.25` with the LifeLink computer's LAN IP, configure LifeLink to listen on `0.0.0.0:5001`, and allow port 5001 through that computer's firewall. `127.0.0.1` only works when both apps run on the same computer. Use HTTPS or a trusted VPN when accessing contact details across a network; do not expose the development server directly to the public internet. Restart Flask after changing these environment variables.
 
 For the hosted Blood Bridge service, set `LIFELINK_BASE_URL=https://lifelink-blood-bank.onrender.com` in the Blood Bridge service's Render environment. No `LIFELINK_API_SECRET` is required for these read-only endpoints. Save the environment change and redeploy/restart Blood Bridge.
+
+For LifeLink running on the same computer, set `$env:LIFELINK_BASE_URL = "http://127.0.0.1:5001"` in the same PowerShell window before starting Blood Bridge. This setting is optional; the normal MySQL variables are still required.
 
 On startup, Flask checks the MySQL connection and verifies the database schema. If the check succeeds, open:
 

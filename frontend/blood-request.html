@@ -35,9 +35,6 @@
         <span class="brand-icon" aria-hidden="true"><i data-lucide="droplet"></i></span>
         Blood Bridge
       </a>
-      <p class="text-center text-muted" style="margin:12px 0 20px;">
-        Want to donate too? <a href="donor-register.html">Register as a donor</a>
-      </p>
 
       <div id="request-alert" class="alert" style="display:none; margin-bottom:20px;" role="alert"></div>
 
@@ -194,7 +191,7 @@
       </form>
 
       <section id="request-success" style="display:none;" aria-live="polite">
-        <div style="text-align:center; padding:24px 0 12px;">
+        <div id="request-success-summary" style="text-align:center; padding:24px 0 12px;">
           <div style="font-size:48px; margin-bottom:12px;"><i data-lucide="circle-check"></i></div>
           <h2 class="form-card-title">Request Submitted</h2>
           <p id="success-message" class="form-card-subtitle"></p>
@@ -202,8 +199,7 @@
         <div id="bank-matches"></div>
         <div style="text-align:center; margin-top:20px;">
           <a class="btn btn-ghost" href="index.html">Go Home</a>
-          <a class="btn btn-outline" href="request-status.html">Track Request</a>
-          <button type="button" class="btn btn-primary" id="new-request">Submit Another Request</button>
+          <a id="track-request-link" class="btn btn-outline" href="request-status.html" style="display:none;">Track Request</a>
         </div>
       </section>
     </div>

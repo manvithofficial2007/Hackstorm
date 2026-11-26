@@ -41,9 +41,6 @@
       border: 1px solid var(--color-border);
     }
     .bb-stock-item.available { border-color: var(--color-success-light); }
-    .bb-stock-item.unavailable { color: var(--color-text-muted); }
-    .bb-stock-units { font-weight: 700; color: var(--color-text); }
-    .bb-stock-item.unavailable .bb-stock-units { color: var(--color-text-muted); }
     .bb-contact { margin-top: 12px; }
     @media (max-width: 600px) {
       .bb-card { grid-template-columns: 1fr; }
@@ -85,7 +82,7 @@
       <span class="section-label">Blood Banks</span>
       <h1 style="font-size:clamp(1.4rem,2.5vw,1.8rem); margin-bottom:8px;">Find Blood Banks</h1>
       <p style="font-size:14px; color:var(--color-text-muted);">
-        Search registered blood banks by city and blood group. Contact them directly or submit a blood request.
+        Search registered blood banks by city and blood group. Enter the requested quantity to see banks with enough reported stock.
       </p>
     </div>
 
@@ -187,24 +184,25 @@
 
     let banks = groupBloodBanks(stockRows);
     if (city) banks = banks.filter(bank => bank.city === city);
-    if (bloodGroup) {
-      banks = banks.filter(bank => bank.stocks.some(stock => stock.blood_group === bloodGroup));
-    }
-    if (minUnits > 0) {
-      banks = banks.filter(bank => bank.stocks.some(stock =>
-        (!bloodGroup || stock.blood_group === bloodGroup) && stock.units >= minUnits
-      ));
-    }
+    const requiredUnits = Math.max(1, Number(minUnits) || 1);
+    banks = banks.filter(bank => {
+      const matchingStocks = bloodGroup
+        ? bank.stocks.filter(stock => stock.blood_group === bloodGroup)
+        : bank.stocks;
+      return matchingStocks.some(stock =>
+        (Number(stock.units) || 0) >= requiredUnits
+      );
+    });
 
     summary.style.display = 'block';
-    summary.textContent   = `Showing ${banks.length} blood bank${banks.length !== 1 ? 's' : ''}${minUnits > 0 ? ` with ≥ ${minUnits} unit${minUnits !== 1 ? 's' : ''}` : ''}`;
+    summary.textContent   = `Showing ${banks.length} blood bank${banks.length !== 1 ? 's' : ''}`;
 
     if (!banks.length) {
       empty.style.display = 'block';
       return;
     }
 
-    container.innerHTML = banks.map(bank => renderBankCard(bank)).join('');
+    container.innerHTML = banks.map(bank => renderBankCard(bank, bloodGroup)).join('');
   }
 
   function groupBloodBanks(stockRows) {
@@ -216,7 +214,15 @@
         bank = { ...stock, stocks: [] };
         banks.set(id, bank);
       }
-      bank.stocks.push(stock);
+      const existingStock = bank.stocks.find(
+        item => item.blood_group === stock.blood_group
+      );
+      if (existingStock) {
+        existingStock.units = (Number(existingStock.units) || 0) +
+          (Number(stock.units) || 0);
+      } else {
+        bank.stocks.push({ ...stock });
+      }
     });
     return [...banks.values()];
   }
@@ -229,35 +235,34 @@
       cities.map(city => `<option value="${escHtml(city)}"${city === selectedCity ? ' selected' : ''}>${escHtml(city)}</option>`).join('');
   }
 
-  function renderBankCard(bank) {
-    const stockItems = bank.stocks.map(stock => {
-      const units = Number(stock.units) || 0;
-      const status = units > 0 ? 'available' : 'unavailable';
-      return `<span class="bb-stock-item ${status}">
-        <strong>${escHtml(stock.blood_group)}</strong>
-        <span class="bb-stock-units">${units} unit${units === 1 ? '' : 's'}</span>
-      </span>`;
-    }).join('');
+  function renderBankCard(bank, bloodGroup) {
+    const status = bloodGroup ? 'Available' : 'Select a blood group to check availability';
     const updated = bank.stocks
       .map(stock => stock.updated)
       .filter(Boolean)
       .sort()
       .pop();
 
+    const location = [bank.address, bank.city].filter(Boolean).join(', ');
+
     return `
       <div class="bb-card">
         <div>
           <div class="bb-name">${escHtml(bank.name)}</div>
-          <div class="bb-address"><i data-lucide="map-pin"></i> ${escHtml(bank.address)}${bank.city ? ', ' + escHtml(bank.city) : ''}</div>
-          <div class="bb-stock-list" aria-label="Blood stock by group">${stockItems}</div>
+          ${location ? `<div class="bb-address"><i data-lucide="map-pin"></i> ${escHtml(location)}</div>` : ''}
+          <div class="bb-stock-list" aria-label="Availability status">
+            <span class="bb-stock-item available">${status}</span>
+          </div>
           <div class="bb-meta bb-contact">
-            <span class="bb-meta-item"><strong>Contact:</strong> ${escHtml(bank.contact)}</span>
+            <span class="bb-meta-item"><strong>Phone:</strong> ${bank.contact
+              ? escHtml(bank.contact)
+              : 'Not provided'}</span>
           </div>
         </div>
         <div class="bb-actions">
-          <a class="btn btn-primary btn-sm" href="tel:${escHtml(bank.contact)}" aria-label="Call ${escHtml(bank.name)}">
+          ${bank.contact ? `<a class="btn btn-primary btn-sm" href="tel:${escHtml(bank.contact)}" aria-label="Call ${escHtml(bank.name)}">
             <i data-lucide="phone"></i> Call
-          </a>
+          </a>` : ''}
           ${updated ? `<span class="bb-updated">Updated: ${escHtml(updated)}</span>` : ''}
         </div>
       </div>`;

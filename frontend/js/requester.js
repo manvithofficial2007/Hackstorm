@@ -24,20 +24,30 @@ function renderBankMatches(banks) {
   }
 
   container.innerHTML = `
-    <h3 style="margin:12px 0;">Recent matching blood-bank stock reports</h3>
-    <p class="text-muted" style="font-size:13px;">These reports have not been confirmed by the blood bank. Call to confirm current availability before travelling. Donors were not notified while matching stock is reported.</p>
-    ${banks.map(bank => `
-      <article class="form-card" style="padding:16px; margin:12px 0;">
-        <strong>${escapeHtml(bank.name)}</strong>
-        <div>${escapeHtml(bank.address)}${bank.pincode ? `, ${escapeHtml(bank.pincode)}` : ''}, ${escapeHtml(bank.city)}</div>
-        <div>${escapeHtml(bank.blood_group)} · ${escapeHtml(bank.reported_units)} unit(s) reported</div>
-        <div style="font-size:13px; margin-top:4px;">
-          Recent report; availability is unconfirmed
-          ${bank.updated_at ? ` · Last update: ${escapeHtml(new Date(bank.updated_at).toLocaleString())}` : ''}
+    <h3 class="request-bank-results__heading">Matching blood-bank availability</h3>
+    ${banks.map(bank => {
+      const location = [bank.address, bank.pincode, bank.city]
+        .filter(Boolean)
+        .map(escapeHtml)
+        .join(', ');
+      return `
+      <article class="request-bank-match">
+        <div class="request-bank-match__main">
+          <strong class="request-bank-match__name">${escapeHtml(bank.name)}</strong>
+          ${location ? `<div class="request-bank-match__location">${location}</div>` : ''}
+          <div class="request-bank-match__phone">${bank.contact
+            ? `Phone: ${escapeHtml(bank.contact)}`
+            : 'Phone number not provided'}</div>
         </div>
-        ${bank.contact ? `<a class="btn btn-primary btn-sm" style="margin-top:10px;" href="tel:${escapeHtml(bank.contact)}">Call to confirm</a>` : ''}
+        <div class="request-bank-match__actions">
+          <span class="request-bank-match__status" role="status">Available</span>
+          ${bank.contact
+            ? `<a class="btn btn-primary btn-sm" href="tel:${escapeHtml(bank.contact)}">Call Blood Bank</a>`
+            : ''}
+        </div>
       </article>
-    `).join('')}
+    `;
+    }).join('')}
   `;
 }
 
@@ -282,9 +292,10 @@ async function submitGuestBloodRequest(event) {
   const donorCount = Number(result.data?.donor_notifications || 0);
   const fulfillmentPath = result.data?.fulfillment_path ||
     (bankMatches.length ? 'blood_bank' : 'donors');
+  const hasBankMatch = fulfillmentPath === 'blood_bank' && bankMatches.length > 0;
   let message;
-  if (fulfillmentPath === 'blood_bank' && bankMatches.length) {
-    message = 'Matching blood-bank stock was reported. Please contact the bank to confirm availability.';
+  if (hasBankMatch) {
+    message = '';
   } else if (donorCount > 0) {
     message = 'No matching blood-bank stock was found. Your request was sent to eligible donors. If a donor accepts, we’ll email you an update.';
   } else {
@@ -292,6 +303,12 @@ async function submitGuestBloodRequest(event) {
   }
 
   document.getElementById('success-message').textContent = message;
+  document.getElementById('request-success-summary').style.display = hasBankMatch
+    ? 'none'
+    : 'block';
+  document.getElementById('track-request-link').style.display = donorCount > 0
+    ? ''
+    : 'none';
   renderBankMatches(bankMatches);
   form.style.display = 'none';
   document.getElementById('request-success').style.display = 'block';
@@ -332,16 +349,5 @@ document.addEventListener('DOMContentLoaded', () => {
     status.style.color = '';
   });
   form?.addEventListener('submit', submitGuestBloodRequest);
-  document.getElementById('new-request')?.addEventListener('click', () => {
-    form.reset();
-    resetEmailVerification();
-    form.style.display = 'block';
-    document.getElementById('request-success').style.display = 'none';
-    if (dateInput) {
-      const now = new Date();
-      dateInput.min = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    }
-    updateSendEmailOtpButton();
-  });
   updateSendEmailOtpButton();
 });

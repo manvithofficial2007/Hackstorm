@@ -137,6 +137,86 @@ class GuestBloodRequestTests(unittest.TestCase):
 
         self.assertEqual(matches, [])
 
+    def test_lifelink_available_stock_is_returned_without_profile_contact(self):
+        availability = {
+            "success": True,
+            "blood_group": "O+",
+            "city": "Mangaluru",
+            "total_available_units": 5,
+            "blood_bank": {"name": "", "city": "Mangaluru"},
+        }
+        with (
+            patch.dict(os.environ, {"LIFELINK_BASE_URL": "http://127.0.0.1:5001"}),
+            patch(
+                "app.lifelink_api_json",
+                side_effect=[
+                    availability,
+                    blood_bridge.LifeLinkApiError("LifeLink returned HTTP 404."),
+                ],
+            ) as lifelink_api,
+        ):
+            matches = blood_bridge.lifelink_blood_bank_candidates("O+", "Mangaluru", 2)
+
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]["name"], "LifeLink Blood Bank")
+        self.assertEqual(matches[0]["contact"], "")
+        self.assertEqual(matches[0]["reported_units"], 5)
+        self.assertEqual(lifelink_api.call_count, 2)
+
+    def test_lifelink_insufficient_stock_skips_profile_lookup(self):
+        availability = {
+            "success": True,
+            "blood_group": "O+",
+            "city": "Mangaluru",
+            "total_available_units": "1",
+        }
+        with (
+            patch.dict(os.environ, {"LIFELINK_BASE_URL": "http://127.0.0.1:5001"}),
+            patch("app.lifelink_api_json", return_value=availability) as lifelink_api,
+        ):
+            matches = blood_bridge.lifelink_blood_bank_candidates("O+", "Mangaluru", 2)
+
+        self.assertEqual(matches, [])
+        lifelink_api.assert_called_once()
+
+    def test_insufficient_lifelink_stock_notifies_eligible_donors(self):
+        added = []
+        execute_result = MagicMock()
+        execute_result.scalar_one_or_none.return_value = self.verified_email_challenge()
+        recipient = SimpleNamespace(user_id=12)
+        donor_match = (SimpleNamespace(donor_id=6), recipient)
+        availability = {
+            "success": True,
+            "blood_group": "O+",
+            "city": "Bengaluru",
+            "total_available_units": 1,
+        }
+        with (
+            blood_bridge.app.app_context(),
+            patch.dict(os.environ, {"LIFELINK_BASE_URL": "http://127.0.0.1:5001"}),
+            patch("app.consume_public_request_quota", return_value=(True, 900)),
+            patch("app.lifelink_api_json", return_value=availability),
+            patch("app.blood_bank_candidates_for_request", return_value=[]),
+            patch("app.notify_eligible_donors", return_value=[donor_match]) as notify,
+            patch(
+                "app.email_matching_donors",
+                return_value={"status": "sent", "sent": 1, "failed": 0},
+            ) as email_donors,
+            patch.object(blood_bridge.db.session, "add", side_effect=added.append),
+            patch.object(blood_bridge.db.session, "execute", return_value=execute_result),
+            patch.object(blood_bridge.db.session, "flush"),
+            patch.object(blood_bridge.db.session, "commit"),
+        ):
+            response = self.client.post("/api/blood-requests", json=self.valid_payload())
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json["fulfillment_path"], "donors")
+        self.assertEqual(response.json["blood_bank_matches"], [])
+        self.assertEqual(response.json["donor_notifications"], 1)
+        notify.assert_called_once()
+        email_donors.assert_called_once()
+        self.assertEqual(email_donors.call_args.args[2], [12])
+
     def test_guest_request_uses_lifelink_matches_before_notifying_donors(self):
         added = []
         execute_result = MagicMock()

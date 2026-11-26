@@ -136,10 +136,28 @@ CREATE TABLE IF NOT EXISTS blood_request_email_otps (
     KEY idx_blood_request_email_otps_expiry (expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS blood_request_tracking_otps (
+    tracking_otp_id BIGINT NOT NULL AUTO_INCREMENT,
+    phone VARCHAR(20) NOT NULL,
+    email VARCHAR(254) NULL,
+    challenge_id VARCHAR(43) NOT NULL,
+    code_hash CHAR(64) NOT NULL,
+    expires_at DATETIME NOT NULL,
+    attempt_count INT NOT NULL DEFAULT 0,
+    last_sent_at DATETIME NOT NULL,
+    verified_at DATETIME NULL,
+    consumed_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (tracking_otp_id),
+    UNIQUE KEY uq_blood_request_tracking_otps_challenge (challenge_id),
+    KEY idx_blood_request_tracking_otps_phone (phone),
+    KEY idx_blood_request_tracking_otps_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS blood_request_reraises (
     reraise_id BIGINT NOT NULL AUTO_INCREMENT,
     request_id BIGINT NOT NULL,
-    requester_user_id BIGINT NOT NULL,
+    requester_user_id BIGINT NULL,
     idempotency_key VARCHAR(128) NOT NULL,
     notification_count INT NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -150,6 +168,9 @@ CREATE TABLE IF NOT EXISTS blood_request_reraises (
     CONSTRAINT fk_blood_request_reraise_user FOREIGN KEY (requester_user_id) REFERENCES users(user_id) ON DELETE CASCADE,
     CONSTRAINT chk_blood_request_reraise_count CHECK (notification_count >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+ALTER TABLE blood_request_reraises
+    MODIFY COLUMN requester_user_id BIGINT NULL;
 
 ALTER TABLE blood_request_donors
     ADD COLUMN IF NOT EXISTS response_status VARCHAR(24) NOT NULL DEFAULT 'accepted';

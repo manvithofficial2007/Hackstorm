@@ -8,6 +8,7 @@ import secrets
 import smtplib
 import ssl
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta
 from email.message import EmailMessage
@@ -18,6 +19,7 @@ import click
 from flask import Flask, jsonify, request, send_file, send_from_directory
 from flask_cors import CORS
 from flask_jwt_extended import JWTManager, create_access_token, get_jwt_identity, jwt_required
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 from flask_sqlalchemy import SQLAlchemy
 from sqlalchemy import BigInteger, inspect, text
 from sqlalchemy.engine import URL, make_url
@@ -36,6 +38,7 @@ DONOR_CONSENT_VERSION = "1.0"
 REQUEST_EMAIL_OTP_TTL_MINUTES = 10
 REQUEST_EMAIL_OTP_RESEND_SECONDS = 60
 REQUEST_EMAIL_OTP_MAX_ATTEMPTS = 5
+REQUEST_TRACKING_SESSION_TTL_SECONDS = 15 * 60
 VALID_GENDERS = {"female", "male", "non-binary", "prefer_not_to_say"}
 DONOR_CONSENT_FIELDS = ("consent_9",)
 ALLOWED_DOCUMENTS = {
@@ -288,11 +291,32 @@ class BloodRequestReraise(db.Model):
         BigInteger, db.ForeignKey("blood_requests.request_id"), nullable=False
     )
     requester_user_id = db.Column(
-        BigInteger, db.ForeignKey("users.user_id"), nullable=False
+        BigInteger, db.ForeignKey("users.user_id"), nullable=True
     )
     idempotency_key = db.Column(db.String(128), nullable=False, unique=True)
     notification_count = db.Column(db.Integer, nullable=False, default=0)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
+class BloodRequestTrackingOtp(db.Model):
+    __tablename__ = "blood_request_tracking_otps"
+
+    tracking_otp_id = db.Column(BigInteger, primary_key=True, autoincrement=True)
+    phone = db.Column(db.String(20), nullable=False)
+    email = db.Column(db.String(254))
+    challenge_id = db.Column(db.String(43), nullable=False, unique=True)
+    code_hash = db.Column(db.String(64), nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    attempt_count = db.Column(db.Integer, nullable=False, default=0)
+    last_sent_at = db.Column(db.DateTime, nullable=False)
+    verified_at = db.Column(db.DateTime)
+    consumed_at = db.Column(db.DateTime)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+    __table_args__ = (
+        db.Index("idx_blood_request_tracking_otps_phone", "phone"),
+        db.Index("idx_blood_request_tracking_otps_expiry", "expires_at"),
+    )
 
 
 class PublicRequestRateLimit(db.Model):
@@ -447,8 +471,21 @@ def database_startup_check():
         )
     BloodRequestDonor.__table__.create(db.engine, checkfirst=True)
     BloodRequestReraise.__table__.create(db.engine, checkfirst=True)
+    BloodRequestTrackingOtp.__table__.create(db.engine, checkfirst=True)
     PublicRequestRateLimit.__table__.create(db.engine, checkfirst=True)
     BloodRequestEmailOtp.__table__.create(db.engine, checkfirst=True)
+    reraise_columns = {
+        column["name"]: column
+        for column in inspect(db.engine).get_columns("blood_request_reraises")
+    }
+    if not reraise_columns["requester_user_id"]["nullable"]:
+        with db.engine.begin() as connection:
+            connection.execute(
+                text(
+                    "ALTER TABLE blood_request_reraises "
+                    "MODIFY COLUMN requester_user_id BIGINT NULL"
+                )
+            )
     with db.engine.begin() as connection:
         connection.execute(
             text(
@@ -849,6 +886,33 @@ def request_email_otp_hash(email, challenge_id, code):
     return hmac.new(secret_bytes, value, hashlib.sha256).hexdigest()
 
 
+def request_tracking_otp_hash(phone, challenge_id, code):
+    secret = app.config["SECRET_KEY"]
+    secret_bytes = secret if isinstance(secret, bytes) else str(secret).encode("utf-8")
+    value = f"blood-request-tracking-otp:{phone}:{challenge_id}:{code}".encode("utf-8")
+    return hmac.new(secret_bytes, value, hashlib.sha256).hexdigest()
+
+
+def request_tracking_identity():
+    authorization = request.headers.get("Authorization", "")
+    scheme, _, token = authorization.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        return None
+    try:
+        identity = URLSafeTimedSerializer(
+            app.config["SECRET_KEY"], salt="blood-request-tracking-session"
+        ).loads(token, max_age=REQUEST_TRACKING_SESSION_TTL_SECONDS)
+    except BadSignature:
+        return None
+    if (
+        not isinstance(identity, dict)
+        or not valid_phone_number(identity.get("phone"))
+        or not valid_email_address(identity.get("email"))
+    ):
+        return None
+    return identity
+
+
 def parse_date(value, field_name):
     if not value:
         return None
@@ -950,12 +1014,13 @@ def serialize_request(record, viewer_role=None, viewer_user_id=None):
         and requester is not None
         and requester.user_id == viewer_user_id
     )
+    guest_requester_view = viewer_role == "guest_requester"
     admin_view = viewer_role == "admin"
 
-    if requester_view or admin_view:
+    if requester_view or guest_requester_view or admin_view:
         payload.update(patient=record.patient_name, age=record.patient_age)
 
-    if requester_view or admin_view:
+    if requester_view or guest_requester_view or admin_view:
         payload["accepted_donors"] = [
             {
                 "donor_id": donor.donor_id,
@@ -978,6 +1043,15 @@ def serialize_request(record, viewer_role=None, viewer_user_id=None):
         ]
         if payload["accepted_donors"]:
             payload["accepted_donor"] = payload["accepted_donors"][0]
+
+    if guest_requester_view:
+        payload.update(
+            patient_gender=getattr(record, "patient_gender", None),
+            required_units=record.required_units,
+            hospital_address=getattr(record, "hospital_address", None),
+            pincode=getattr(record, "pincode", None),
+            notes=getattr(record, "notes", None),
+        )
 
     if assigned_donor_view:
         donor, accepted_at, completed_at = assigned_match
@@ -2235,6 +2309,16 @@ def create_blood_request():
     if not email_otp_challenge_id or len(email_otp_challenge_id) > 43:
         return jsonify(message="Verify your email address before submitting the request."), 403
 
+    try:
+        lifelink_matches = lifelink_blood_bank_candidates(
+            blood_group, city, units
+        )
+    except LifeLinkApiError as error:
+        app.logger.warning("LifeLink stock lookup failed: %s", error)
+        return jsonify(
+            message=f"Could not check connected blood-bank stock: {error}"
+        ), 502
+
     record = BloodRequest(
         public_id=secrets.token_urlsafe(24),
         requester_id=None,
@@ -2286,6 +2370,7 @@ def create_blood_request():
             )
             if bank.get("stock_is_recent")
         ]
+        bank_matches.extend(lifelink_matches)
         if bank_matches:
             notified_donors = []
         else:
@@ -2318,6 +2403,474 @@ def create_blood_request():
         donor_notifications=len(notified_donors),
         email_notifications=email_notifications,
     ), 201
+
+
+@app.post("/api/request-tracking/email-otp")
+def send_request_tracking_email_otp():
+    try:
+        allowed, retry_after = consume_public_request_quota(
+            f"request-tracking-otp:{request.remote_addr}"
+        )
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Could not apply request tracking rate limit")
+        return jsonify(message="Request tracking is temporarily unavailable."), 503
+    if not allowed:
+        response = jsonify(message="Too many attempts. Try again later.")
+        response.headers["Retry-After"] = str(retry_after)
+        return response, 429
+
+    phone = str(json_body().get("phone") or "").strip()
+    if not valid_phone_number(phone):
+        return jsonify(message="Enter the 10-digit mobile number used for the request."), 400
+
+    now = datetime.utcnow()
+    try:
+        db.session.execute(
+            db.delete(BloodRequestTrackingOtp).where(
+                BloodRequestTrackingOtp.expires_at < now - timedelta(days=1)
+            )
+        )
+        latest_request = (
+            BloodRequest.query.filter_by(attender_phone=phone)
+            .order_by(BloodRequest.created_at.desc())
+            .first()
+        )
+        email = (
+            normalized_email(latest_request.attender_email)
+            if latest_request is not None
+            else ""
+        )
+        if not valid_email_address(email):
+            db.session.rollback()
+            return jsonify(
+                message="No blood request found for this phone number."
+            ), 404
+
+        previous_challenge = (
+            BloodRequestTrackingOtp.query.filter_by(phone=phone)
+            .order_by(BloodRequestTrackingOtp.last_sent_at.desc())
+            .with_for_update()
+            .first()
+        )
+        if previous_challenge is not None:
+            elapsed = (now - previous_challenge.last_sent_at).total_seconds()
+            if elapsed < REQUEST_EMAIL_OTP_RESEND_SECONDS:
+                retry_after = max(
+                    1, REQUEST_EMAIL_OTP_RESEND_SECONDS - int(elapsed)
+                )
+                db.session.rollback()
+                response = jsonify(
+                    message="Wait before requesting another verification code."
+                )
+                response.headers["Retry-After"] = str(retry_after)
+                return response, 429
+
+        challenge_id = secrets.token_urlsafe(24)
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        challenge = BloodRequestTrackingOtp(
+            phone=phone,
+            email=email,
+            challenge_id=challenge_id,
+            code_hash=request_tracking_otp_hash(phone, challenge_id, code),
+            expires_at=now + timedelta(minutes=REQUEST_EMAIL_OTP_TTL_MINUTES),
+            attempt_count=0,
+            last_sent_at=now,
+        )
+        db.session.add(challenge)
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Could not save request tracking verification")
+        return jsonify(message="Request tracking is temporarily unavailable."), 503
+
+    if email:
+        message = EmailMessage()
+        message["To"] = email
+        message["Subject"] = "Your Blood Bridge verification code"
+        message.set_content(
+            "Please verify your email address.\n\n"
+            f"Your Blood Bridge request tracking verification code is {code}.\n\n"
+            f"This code expires in {REQUEST_EMAIL_OTP_TTL_MINUTES} minutes and can "
+            "only be used once. Enter it on the request tracking page to verify "
+            "your email address.\n\n"
+            "Do not share this code with anyone. Blood Bridge staff will never ask "
+            "you for it by phone or email.\n\n"
+            "If you did not request this code, you can ignore this message.\n\n"
+            "Blood Bridge"
+        )
+        html_content = f"""\
+<!doctype html>
+<html>
+  <body style="margin:0;padding:24px 12px;background:#f3f4f6;font-family:Arial,sans-serif;color:#202124;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;border:1px solid #e1e4e8;border-radius:8px;background:#ffffff;">
+            <tr>
+              <td style="padding:28px 32px;">
+                <p style="margin:0 0 20px;font-size:22px;font-weight:700;">Please verify your email address</p>
+                <p style="margin:0 0 18px;font-size:15px;line-height:1.6;">Use this code to access your Blood Bridge request status:</p>
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 20px;">
+                  <tr>
+                    <td class="otp-code" align="center" style="border:1px solid #d6dbe1;border-radius:6px;background:#f8fafc;padding:18px 12px;color:#2457c5;font-family:Arial,sans-serif;font-size:32px;font-weight:700;letter-spacing:8px;">
+                      {code}
+                    </td>
+                  </tr>
+                </table>
+                <p style="margin:0 0 14px;font-size:14px;line-height:1.6;">This code expires in <strong>{REQUEST_EMAIL_OTP_TTL_MINUTES} minutes</strong> and can only be used once.</p>
+                <p style="margin:0 0 14px;font-size:14px;line-height:1.6;"><strong>Do not share this code with anyone.</strong> Blood Bridge staff will never ask you for it by phone or email.</p>
+                <p style="margin:0;font-size:14px;line-height:1.6;">Enter the code on the request tracking page to verify your email address.</p>
+              </td>
+            </tr>
+            <tr>
+              <td style="border-top:1px solid #e1e4e8;padding:18px 32px;color:#6b7280;font-size:12px;line-height:1.6;">
+                If you did not request this code, you can ignore this email.<br>
+                Blood Bridge
+              </td>
+            </tr>
+          </table>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>"""
+        message.add_alternative(html_content, subtype="html")
+        delivery = send_email_messages([("requester", message)], "request-tracking")
+        if delivery.get("status") != "sent" or delivery.get("sent") != 1:
+            try:
+                challenge.consumed_at = datetime.utcnow()
+                db.session.commit()
+            except SQLAlchemyError:
+                db.session.rollback()
+                app.logger.exception(
+                    "Could not invalidate unsent request tracking code"
+                )
+            return jsonify(
+                message="Could not send the verification code. Check the email service configuration and try again."
+            ), 503
+
+    return jsonify(
+        message="A verification code has been emailed to the address used for your request.",
+        challenge_id=challenge_id,
+        expires_in=REQUEST_EMAIL_OTP_TTL_MINUTES * 60,
+        resend_after=REQUEST_EMAIL_OTP_RESEND_SECONDS,
+    )
+
+
+@app.post("/api/request-tracking/email-otp/verify")
+def verify_request_tracking_email_otp():
+    try:
+        allowed, retry_after = consume_public_request_quota(
+            f"request-tracking-verify:{request.remote_addr}"
+        )
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Could not apply request tracking verification limit")
+        return jsonify(message="Request tracking is temporarily unavailable."), 503
+    if not allowed:
+        response = jsonify(message="Too many attempts. Try again later.")
+        response.headers["Retry-After"] = str(retry_after)
+        return response, 429
+
+    data = json_body()
+    phone = str(data.get("phone") or "").strip()
+    challenge_id = str(data.get("challenge_id") or "").strip()
+    code = str(data.get("code") or "").strip()
+    if (
+        not valid_phone_number(phone)
+        or not challenge_id
+        or len(challenge_id) > 43
+        or not re.fullmatch(r"\d{6}", code)
+    ):
+        return jsonify(message="Enter the six-digit code sent to your email."), 400
+
+    now = datetime.utcnow()
+    try:
+        challenge = db.session.execute(
+            db.select(BloodRequestTrackingOtp)
+            .where(
+                BloodRequestTrackingOtp.phone == phone,
+                BloodRequestTrackingOtp.challenge_id == challenge_id,
+            )
+            .with_for_update()
+        ).scalar_one_or_none()
+        if (
+            challenge is None
+            or challenge.email is None
+            or challenge.consumed_at is not None
+            or challenge.expires_at <= now
+        ):
+            db.session.rollback()
+            return jsonify(
+                message="This verification code is invalid or expired. Request a new code."
+            ), 400
+        if challenge.attempt_count >= REQUEST_EMAIL_OTP_MAX_ATTEMPTS:
+            db.session.rollback()
+            return jsonify(
+                message="Too many incorrect codes. Request a new verification code."
+            ), 429
+
+        expected_hash = request_tracking_otp_hash(phone, challenge_id, code)
+        if not hmac.compare_digest(challenge.code_hash, expected_hash):
+            challenge.attempt_count += 1
+            attempts_exhausted = (
+                challenge.attempt_count >= REQUEST_EMAIL_OTP_MAX_ATTEMPTS
+            )
+            db.session.commit()
+            return jsonify(
+                message=(
+                    "Too many incorrect codes. Request a new verification code."
+                    if attempts_exhausted
+                    else "That verification code is incorrect. Try again."
+                )
+            ), 429 if attempts_exhausted else 400
+
+        challenge.verified_at = now
+        challenge.consumed_at = now
+        db.session.commit()
+        token = URLSafeTimedSerializer(
+            app.config["SECRET_KEY"], salt="blood-request-tracking-session"
+        ).dumps({"phone": phone, "email": challenge.email})
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Could not verify request tracking code")
+        return jsonify(message="Request tracking is temporarily unavailable."), 503
+
+    return jsonify(
+        message="Phone number verified.",
+        access_token=token,
+        expires_in=REQUEST_TRACKING_SESSION_TTL_SECONDS,
+    )
+
+
+@app.get("/api/request-tracking/requests")
+def get_tracked_blood_requests():
+    identity = request_tracking_identity()
+    if identity is None:
+        return jsonify(message="Verify your phone number to view blood requests."), 401
+    records = (
+        BloodRequest.query.filter_by(
+            attender_phone=identity["phone"],
+            attender_email=identity["email"],
+        )
+        .order_by(BloodRequest.created_at.desc())
+        .all()
+    )
+    return jsonify(
+        [
+            serialize_request(record, viewer_role="guest_requester")
+            for record in records
+        ]
+    )
+
+
+def tracked_blood_request(request_id, identity, lock=False):
+    query = BloodRequest.query.filter_by(
+        request_id=request_id,
+        attender_phone=identity["phone"],
+        attender_email=identity["email"],
+    )
+    if lock:
+        query = query.with_for_update()
+    return query.first()
+
+
+@app.post("/api/request-tracking/requests/<int:request_id>/complete")
+def complete_tracked_donation(request_id):
+    identity = request_tracking_identity()
+    if identity is None:
+        return jsonify(message="Verify your phone number to update this request."), 401
+    try:
+        donor_id = int(json_body().get("donor_id") or 0)
+    except (TypeError, ValueError):
+        return jsonify(message="Select a valid donor."), 400
+    if donor_id < 1:
+        return jsonify(message="Select a donor to confirm."), 400
+
+    record = tracked_blood_request(request_id, identity, lock=True)
+    if record is None:
+        return jsonify(message="Blood request not found."), 404
+    if record.request_status not in {"pending", "accepted"}:
+        return jsonify(message="This request is not active."), 409
+
+    match = (
+        BloodRequestDonor.query.filter_by(
+            request_id=record.request_id, donor_id=donor_id
+        )
+        .with_for_update()
+        .first()
+    )
+    if match is None and record.accepted_donor_id == donor_id:
+        donor = db.session.get(DonorDetails, donor_id)
+        if donor is not None:
+            match = BloodRequestDonor(
+                request_id=record.request_id,
+                donor_id=donor_id,
+                accepted_at=record.accepted_at or datetime.utcnow(),
+                response_status="accepted",
+                donor=donor,
+            )
+            db.session.add(match)
+    if (
+        match is None
+        or getattr(match, "response_status", "accepted") != "accepted"
+        or match.completed_at is not None
+    ):
+        return jsonify(message="This donor has no pending completion for the request."), 409
+
+    donor = match.donor
+    completed_date = date.today()
+    match.completed_at = datetime.utcnow()
+    donor.last_donation_date = completed_date
+    donor.eligible_status = "ineligible"
+    donor.availability_status = "unavailable"
+    db.session.add(
+        DonationHistory(
+            donor_id=donor.donor_id,
+            blood_group=donor.blood_group,
+            donation_date=completed_date,
+            hospital_name=record.hospital_name,
+        )
+    )
+    request_matches = BloodRequestDonor.query.filter_by(
+        request_id=record.request_id
+    ).with_for_update().all()
+    if sum(item.completed_at is not None for item in request_matches) >= record.required_units:
+        record.request_status = "completed"
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception(
+            "Requester could not confirm donation for blood request %s", request_id
+        )
+        return jsonify(message="Could not confirm this donation."), 500
+    return jsonify(
+        message="Donation completion confirmed.",
+        request=serialize_request(record, viewer_role="guest_requester"),
+    )
+
+
+@app.post("/api/request-tracking/requests/<int:request_id>/cancel")
+def cancel_tracked_blood_request(request_id):
+    identity = request_tracking_identity()
+    if identity is None:
+        return jsonify(message="Verify your phone number to cancel this request."), 401
+    record = tracked_blood_request(request_id, identity, lock=True)
+    if record is None:
+        return jsonify(message="Blood request not found."), 404
+    existing_matches = (
+        BloodRequestDonor.query.filter_by(request_id=record.request_id)
+        .with_for_update()
+        .all()
+    )
+    has_accepted_history = any(
+        match.response_status in {"accepted", "not_eligible"}
+        or match.completed_at is not None
+        for match in existing_matches
+    )
+    if record.request_status != "pending" or has_accepted_history:
+        return jsonify(
+            message="Only pending requests without an accepted donor can be cancelled."
+        ), 409
+    record.request_status = "cancelled"
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Failed to cancel tracked blood request %s", request_id)
+        return jsonify(message="Could not cancel this blood request."), 500
+    return jsonify(
+        message="Blood request cancelled successfully.",
+        request=serialize_request(record, viewer_role="guest_requester"),
+    )
+
+
+@app.post("/api/request-tracking/requests/<int:request_id>/reraise")
+def reraise_tracked_blood_request(request_id):
+    identity = request_tracking_identity()
+    if identity is None:
+        return jsonify(message="Verify your phone number to raise this request again."), 401
+    idempotency_key = str(json_body().get("idempotency_key") or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", idempotency_key):
+        return jsonify(message="Refresh the page and try raising the request again."), 400
+
+    record = tracked_blood_request(request_id, identity, lock=True)
+    if record is None:
+        return jsonify(message="Blood request not found."), 404
+    prior_submission = BloodRequestReraise.query.filter_by(
+        idempotency_key=idempotency_key
+    ).first()
+    if prior_submission is not None:
+        if prior_submission.request_id != record.request_id:
+            return jsonify(message="This request could not be raised again."), 409
+        return jsonify(
+            message="This request was already raised again.",
+            notification_count=prior_submission.notification_count,
+            idempotent=True,
+        )
+    if record.request_status in {"completed", "cancelled"}:
+        return jsonify(message="This request is no longer active."), 409
+
+    existing_matches = BloodRequestDonor.query.filter_by(
+        request_id=record.request_id
+    ).with_for_update().all()
+    completed_units = sum(match.completed_at is not None for match in existing_matches)
+    if completed_units >= record.required_units:
+        record.request_status = "completed"
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            app.logger.exception(
+                "Could not update completed request %s during re-raise",
+                request_id,
+            )
+            return jsonify(message="Could not raise this blood request again."), 500
+        return jsonify(message="All requested units are already completed."), 409
+
+    latest_reraise = (
+        BloodRequestReraise.query.filter_by(request_id=record.request_id)
+        .order_by(BloodRequestReraise.created_at.desc())
+        .first()
+    )
+    if latest_reraise is not None:
+        elapsed = (datetime.utcnow() - latest_reraise.created_at).total_seconds()
+        if elapsed < 15 * 60:
+            retry_after = max(1, int(15 * 60 - elapsed))
+            response = jsonify(
+                message="Please wait before raising this request again."
+            )
+            response.headers["Retry-After"] = str(retry_after)
+            return response, 429
+
+    reraised = BloodRequestReraise(
+        request_id=record.request_id,
+        requester_user_id=None,
+        idempotency_key=idempotency_key,
+        notification_count=0,
+    )
+    db.session.add(reraised)
+    record.request_status = "pending"
+    try:
+        notified_donors = notify_eligible_donors(record)
+        reraised.notification_count = len(notified_donors)
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Failed to raise blood request %s again", request_id)
+        return jsonify(message="Could not raise this blood request again."), 500
+
+    if notified_donors:
+        email_matching_donors(
+            record, None, [user.user_id for _, user in notified_donors]
+        )
+    return jsonify(
+        message="Your request has been raised again.",
+        notification_count=len(notified_donors),
+        request=serialize_request(record, viewer_role="guest_requester"),
+    )
 
 
 @app.get("/api/blood-requests/mine")
@@ -3015,6 +3568,134 @@ def blood_bank_candidates_for_request(blood_group, city, required_units):
             "availability_confirmed": False,
         }
         for stock in rows
+    ]
+
+
+class LifeLinkApiError(RuntimeError):
+    pass
+
+
+def lifelink_api_json(path, params=None, authenticated=True):
+    base_url = os.getenv("LIFELINK_BASE_URL", "").strip().rstrip("/")
+    api_secret = os.getenv("LIFELINK_API_SECRET", "").strip()
+    if not base_url and not api_secret:
+        return None
+    if not base_url or (authenticated and not api_secret):
+        raise LifeLinkApiError(
+            "Set both LIFELINK_BASE_URL and LIFELINK_API_SECRET in the backend environment."
+        )
+
+    parsed_base_url = urllib.parse.urlsplit(base_url)
+    if (
+        parsed_base_url.scheme not in {"http", "https"}
+        or not parsed_base_url.netloc
+        or parsed_base_url.username
+        or parsed_base_url.password
+        or parsed_base_url.query
+        or parsed_base_url.fragment
+    ):
+        raise LifeLinkApiError("LIFELINK_BASE_URL must be an HTTP(S) base URL.")
+
+    url = f"{base_url}/api/v1/{path.lstrip('/')}"
+    if params:
+        url = f"{url}?{urllib.parse.urlencode(params)}"
+    headers = {"Accept": "application/json"}
+    if authenticated:
+        headers["Authorization"] = f"Bearer {api_secret}"
+    api_request = urllib.request.Request(url, headers=headers, method="GET")
+
+    try:
+        with urllib.request.urlopen(api_request, timeout=8) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        if error.code in {401, 403}:
+            raise LifeLinkApiError(
+                "LifeLink rejected the API credentials."
+            ) from error
+        raise LifeLinkApiError(
+            f"LifeLink returned HTTP {error.code}."
+        ) from error
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        raise LifeLinkApiError(
+            "LifeLink could not be reached. Check its address, firewall, and network."
+        ) from error
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise LifeLinkApiError("LifeLink returned invalid JSON.") from error
+
+    if not isinstance(payload, dict):
+        raise LifeLinkApiError("LifeLink returned an invalid response.")
+    return payload
+
+
+def lifelink_blood_bank_candidates(blood_group, city, required_units):
+    base_url = os.getenv("LIFELINK_BASE_URL", "").strip()
+    api_secret = os.getenv("LIFELINK_API_SECRET", "").strip()
+    if not base_url and not api_secret:
+        return []
+
+    availability = lifelink_api_json(
+        "inventory/availability",
+        {"blood_group": blood_group, "city": city},
+    )
+    if availability.get("success") is not True:
+        raise LifeLinkApiError("LifeLink could not verify inventory availability.")
+
+    raw_units = availability.get("total_available_units")
+    if isinstance(raw_units, bool):
+        raise LifeLinkApiError("LifeLink returned an invalid stock quantity.")
+    try:
+        available_units = int(raw_units)
+    except (TypeError, ValueError) as error:
+        raise LifeLinkApiError("LifeLink returned an invalid stock quantity.") from error
+    if available_units < required_units:
+        return []
+
+    summary = availability.get("blood_bank") or {}
+    if not isinstance(summary, dict):
+        raise LifeLinkApiError("LifeLink returned invalid blood-bank details.")
+    profile_payload = lifelink_api_json(
+        "blood-bank/profile",
+        authenticated=False,
+    )
+    if profile_payload is None or profile_payload.get("success") is False:
+        raise LifeLinkApiError("LifeLink could not return the blood-bank profile.")
+    profile = profile_payload.get("blood_bank") or profile_payload.get("profile") or profile_payload
+    if not isinstance(profile, dict):
+        raise LifeLinkApiError("LifeLink returned invalid blood-bank profile details.")
+
+    def profile_value(*keys):
+        for source in (profile, summary):
+            for key in keys:
+                value = source.get(key)
+                if value is not None and str(value).strip():
+                    return str(value).strip()
+        return ""
+
+    name = profile_value("name", "blood_bank_name")
+    contact = profile_value(
+        "contact_number", "phone_number", "phone", "contact"
+    )
+    if not name:
+        raise LifeLinkApiError("LifeLink did not return the blood-bank name.")
+    if not contact:
+        raise LifeLinkApiError(
+            "LifeLink profile did not return a blood-bank phone number."
+        )
+
+    return [
+        {
+            "name": name,
+            "address": profile_value("address", "full_address"),
+            "city": profile_value("city") or str(availability.get("city") or city),
+            "pincode": profile_value("pincode", "postal_code"),
+            "contact": contact,
+            "blood_group": str(availability.get("blood_group") or blood_group),
+            "reported_units": available_units,
+            "updated_at": availability.get("updated_at")
+            or availability.get("last_updated"),
+            "stock_is_recent": True,
+            "availability_confirmed": False,
+        }
     ]
 
 

@@ -43,10 +43,17 @@ $env:MYSQL_PORT = "3306"
 $env:MYSQL_USER = "root"
 $env:MYSQL_PASSWORD = "YOUR_MYSQL_PASSWORD"
 $env:MYSQL_DATABASE = "blood_bridge"
+# Optional LifeLink inventory API (use the LifeLink computer's LAN IP)
+$env:LIFELINK_BASE_URL = "http://192.168.1.25:5001"
+$env:LIFELINK_API_SECRET = "YOUR_LIFELINK_API_SECRET"
 python app.py
 ```
 
 Keep that PowerShell window open while using the app. The environment settings apply to that window only. Do not put database credentials in frontend files or commit them to source control.
+
+LifeLink integration is optional. If both LifeLink variables are set, Blood Bridge calls `GET /api/v1/inventory/availability` with the request's blood group and city, then reads the public `GET /api/v1/blood-bank/profile` endpoint for the bank's phone number. The profile should return the phone as `phone`, `phone_number`, `contact`, or `contact_number`, either in the response or its `blood_bank`/`profile` object. The LifeLink inventory response should include `success`, `total_available_units`, and the `blood_bank` name. The API secret is sent only from the Flask backend.
+
+For two computers on the same LAN, replace `192.168.1.25` with the LifeLink computer's LAN IP, configure LifeLink to listen on `0.0.0.0:5001`, and allow port 5001 through that computer's firewall. `127.0.0.1` only works when both apps run on the same computer. Use HTTPS or a trusted VPN when sending the API secret across a network; do not expose the development server directly to the public internet. Restart Flask after changing these environment variables.
 
 On startup, Flask checks the MySQL connection and verifies the database schema. If the check succeeds, open:
 
@@ -56,11 +63,13 @@ http://127.0.0.1:5000/
 
 ## Guest blood requests
 
-Anyone can submit a blood request from **Request Blood** without an account. The form collects patient, hospital, attender, and request details. Before submission, the attender must verify their email with a six-digit code sent to that address. Codes expire after 10 minutes, allow up to five verification attempts, and can be resent after 60 seconds. Requests are stored directly in `blood_requests`; there is no public tracking page or requester dashboard, and no request ID is shown to the requester.
+Anyone can submit a blood request from **Request Blood** without an account. The form collects patient, hospital, attender, and request details. Before submission, the attender must verify their email with a six-digit code sent to that address. Codes expire after 10 minutes, allow up to five verification attempts, and can be resent after 60 seconds. Requests are stored directly in `blood_requests`; no request ID is shown to the requester.
+
+Requesters can choose **Track Request** and enter the same mobile number used on their request. A six-digit code is sent to the email address on the latest request for that number. After verification, the portal shows matching request status and accepted donor contact details for 15 minutes. Requesters can confirm that an accepted donor completed the donation, raise an active request again to notify eligible donors, or cancel a pending request that has no accepted donor. The tracking OTP is stored as a hash, expires after 10 minutes, and allows up to five verification attempts.
 
 The app applies separate database-backed limits of five blood-request submissions and five OTP sends per IP-derived key in each 15-minute window, and rejects request-form submissions that fill the hidden honeypot field. Use a stable, private `SECRET_KEY` in production so the rate-limit keys remain consistent across restarts and app instances.
 
-The app checks the existing MySQL `blood_bank_stock` data for same-city matches with enough reported units and a report updated within the last 24 hours. That data is **not** fetched from external blood-bank websites and is never treated as confirmed availability; requesters must call the bank to confirm. When a recent matching report exists, the bank details are displayed and donors are not notified. Otherwise, eligible same-city donors are notified; if one accepts, their name, blood group, and contact number are emailed to the attender. External stock API integration can be added when its API documentation is available.
+The app checks the existing MySQL `blood_bank_stock` data for same-city matches with enough reported units and a report updated within the last 24 hours. If LifeLink is configured, it also checks its live availability API and gets the bank's contact details from its public profile endpoint. These results are not confirmed reservations; requesters must call the bank to confirm. When a matching bank has enough reported units, the details are displayed and donors are not notified. Otherwise, eligible same-city donors are notified; if one accepts, their name, blood group, and contact number are emailed to the attender. If LifeLink is configured but unreachable or returns invalid data, the request is not submitted and an error is shown instead of silently ignoring the API failure.
 
 When a donor accepts a guest request, the app emails the attender the donor's number in the request sequence, name, blood group, and contact number. For multiple units, the messages identify donors as Donor 1, Donor 2, and so on. Request IDs are not included in requester or donor notification emails. Donor contact details are not included in other donors' request feeds. The accepting donor can see the attender's name and phone number for coordination.
 
@@ -101,7 +110,7 @@ $env:SMTP_PASSWORD = (New-Object System.Net.NetworkCredential("", $secure)).Pass
 
 ## Update an existing database
 
-Before deploying the guest-request changes, back up TiDB and execute `database\blood_bridge_schema.sql` in the `blood_bridge` database. The script adds nullable guest-request fields, makes the legacy `requester_id` relationship optional, adds an unpredictable public reference, rate-limit and email-OTP tables, and records acceptance-email status. Existing requests and requester records are retained. The app also checks/adds these schema changes at startup.
+Before deploying the guest-request changes, back up TiDB and execute `database\blood_bridge_schema.sql` in the `blood_bridge` database. The script adds nullable guest-request fields, makes the legacy `requester_id` relationship optional, adds an unpredictable public reference, rate-limit, email-OTP, and tracking-OTP tables, and records acceptance-email status. Existing requests and requester records are retained. The app also checks/adds these schema changes at startup.
 
 ## Create the first admin account
 
@@ -150,7 +159,7 @@ ORDER BY user_id DESC;
 
 Donor-specific data is in `donor_details`. Legacy requester accounts and request rows remain in `requester_details` for data preservation; new guest requests store the attender's contact details directly in `blood_requests`.
 
-When an administrator adds a blood bank, only its identity, location, and contact details are collected. The backend creates empty (0-unit) entries for all eight blood groups. No blood-bank login or dashboard is created. Existing blood-bank user rows are retained, but blood-bank accounts can no longer sign in. Stock lookup still reads the local TiDB records until an external API endpoint and response format are available.
+When an administrator adds a blood bank, only its identity, location, and contact details are collected. The backend creates empty (0-unit) entries for all eight blood groups. No blood-bank login or dashboard is created. Existing blood-bank user rows are retained, but blood-bank accounts can no longer sign in. Stock lookup reads local TiDB records and, when configured, the LifeLink API described above.
 
 ## Notes
 

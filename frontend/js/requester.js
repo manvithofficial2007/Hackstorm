@@ -1,3 +1,5 @@
+window.lucide?.createIcons({ attrs: { 'aria-hidden': 'true' } });
+
 function escapeHtml(value) {
   return String(value ?? '')
     .replace(/&/g, '&amp;')

@@ -23,7 +23,11 @@ localStorage.removeItem('bb_user');
  * @returns {Promise<{ok: boolean, status: number, data: any}>}
  */
 async function apiFetch(endpoint, options = {}) {
-  const token = endpoint === '/auth/login'
+  const hasExplicitAuthorization = Object.prototype.hasOwnProperty.call(
+    options.headers || {},
+    'Authorization'
+  );
+  const token = endpoint === '/auth/login' || hasExplicitAuthorization
     ? null
     : sessionStorage.getItem('bb_token');
 
@@ -222,6 +226,48 @@ async function apiVerifyBloodRequestEmailOtp(email, challengeId, code) {
     email,
     challenge_id: challengeId,
     code
+  });
+}
+
+async function apiSendRequestTrackingOtp(phone) {
+  return apiPost('/request-tracking/email-otp', { phone });
+}
+
+async function apiVerifyRequestTrackingOtp(phone, challengeId, code) {
+  return apiPost('/request-tracking/email-otp/verify', {
+    phone,
+    challenge_id: challengeId,
+    code
+  });
+}
+
+async function apiGetTrackedRequests(token) {
+  return apiFetch('/request-tracking/requests', {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${token}` }
+  });
+}
+
+async function apiReraiseTrackedRequest(token, requestId, idempotencyKey) {
+  return apiFetch(`/request-tracking/requests/${requestId}/reraise`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ idempotency_key: idempotencyKey })
+  });
+}
+
+async function apiConfirmTrackedDonation(token, requestId, donorId) {
+  return apiFetch(`/request-tracking/requests/${requestId}/complete`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ donor_id: donorId })
+  });
+}
+
+async function apiCancelTrackedRequest(token, requestId) {
+  return apiFetch(`/request-tracking/requests/${requestId}/cancel`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` }
   });
 }
 

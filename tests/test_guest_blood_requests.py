@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from datetime import date, datetime, timedelta
@@ -42,6 +43,112 @@ class GuestBloodRequestTests(unittest.TestCase):
             expires_at=datetime.utcnow() + timedelta(minutes=5),
             consumed_at=None,
         )
+
+    def test_lifelink_lookup_uses_server_secret_and_returns_bank_contact(self):
+        def response(payload):
+            mocked_response = MagicMock()
+            mocked_response.__enter__.return_value = mocked_response
+            mocked_response.read.return_value = json.dumps(payload).encode("utf-8")
+            return mocked_response
+
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "LIFELINK_BASE_URL": "http://192.168.1.25:5001",
+                    "LIFELINK_API_SECRET": "test-lifelink-secret",
+                },
+            ),
+            patch(
+                "app.urllib.request.urlopen",
+                side_effect=[
+                    response(
+                        {
+                            "success": True,
+                            "blood_group": "O+",
+                            "city": "Mangaluru",
+                            "total_available_units": 5,
+                            "blood_bank": {
+                                "name": "Demo Blood Bank",
+                                "city": "Mangaluru",
+                            },
+                        }
+                    ),
+                    response(
+                        {
+                            "success": True,
+                            "blood_bank": {
+                                "phone": "9876543210",
+                                "address": "Central Road",
+                                "pincode": "575001",
+                            },
+                        }
+                    ),
+                ],
+            ) as urlopen,
+        ):
+            matches = blood_bridge.lifelink_blood_bank_candidates("O+", "Mangaluru", 2)
+
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]["name"], "Demo Blood Bank")
+        self.assertEqual(matches[0]["contact"], "9876543210")
+        self.assertEqual(matches[0]["reported_units"], 5)
+        availability_request = urlopen.call_args_list[0].args[0]
+        self.assertIn("blood_group=O%2B", availability_request.full_url)
+        self.assertEqual(
+            availability_request.get_header("Authorization"),
+            "Bearer test-lifelink-secret",
+        )
+        profile_request = urlopen.call_args_list[1].args[0]
+        self.assertIsNone(profile_request.get_header("Authorization"))
+
+    def test_guest_request_uses_lifelink_matches_before_notifying_donors(self):
+        added = []
+        execute_result = MagicMock()
+        execute_result.scalar_one_or_none.return_value = self.verified_email_challenge()
+        lifelink_match = {
+            "name": "LifeLink Blood Bank",
+            "contact": "1234567890",
+            "stock_is_recent": True,
+            "availability_confirmed": False,
+        }
+        with (
+            patch("app.consume_public_request_quota", return_value=(True, 900)),
+            patch("app.blood_bank_candidates_for_request", return_value=[]),
+            patch(
+                "app.lifelink_blood_bank_candidates",
+                return_value=[lifelink_match],
+            ),
+            patch("app.notify_eligible_donors") as notify_donors,
+            patch.object(blood_bridge.db.session, "add", side_effect=added.append),
+            patch.object(blood_bridge.db.session, "execute", return_value=execute_result),
+            patch.object(blood_bridge.db.session, "flush"),
+            patch.object(blood_bridge.db.session, "commit"),
+        ):
+            response = self.client.post("/api/blood-requests", json=self.valid_payload())
+
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json["fulfillment_path"], "blood_bank")
+        self.assertEqual(response.json["blood_bank_matches"], [lifelink_match])
+        self.assertEqual(response.json["donor_notifications"], 0)
+        notify_donors.assert_not_called()
+
+    def test_guest_request_reports_lifelink_failure_without_saving_request(self):
+        with (
+            patch("app.consume_public_request_quota", return_value=(True, 900)),
+            patch(
+                "app.lifelink_blood_bank_candidates",
+                side_effect=blood_bridge.LifeLinkApiError(
+                    "LifeLink rejected the API credentials."
+                ),
+            ),
+            patch.object(blood_bridge.db.session, "add") as add,
+        ):
+            response = self.client.post("/api/blood-requests", json=self.valid_payload())
+
+        self.assertEqual(response.status_code, 502)
+        self.assertIn("LifeLink rejected the API credentials", response.json["message"])
+        add.assert_not_called()
 
     def test_guest_request_is_saved_with_private_contact_and_secure_reference(self):
         added = []
@@ -364,6 +471,329 @@ class GuestBloodRequestTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 429)
         commit.assert_called_once()
+
+    def test_tracking_otp_is_sent_to_the_email_on_the_latest_phone_match(self):
+        latest_request = SimpleNamespace(attender_email="Latest@example.com")
+        request_query = MagicMock()
+        request_query.filter_by.return_value.order_by.return_value.first.return_value = (
+            latest_request
+        )
+        challenge_query = MagicMock()
+        challenge_query.filter_by.return_value.order_by.return_value.with_for_update.return_value.first.return_value = (
+            None
+        )
+        added = []
+        with blood_bridge.app.app_context():
+            with (
+                patch.object(blood_bridge.BloodRequest, "query", request_query),
+                patch.object(
+                    blood_bridge.BloodRequestTrackingOtp, "query", challenge_query
+                ),
+                patch(
+                    "app.consume_public_request_quota", return_value=(True, 900)
+                ),
+                patch.object(blood_bridge.db.session, "execute"),
+                patch.object(blood_bridge.db.session, "add", side_effect=added.append),
+                patch.object(blood_bridge.db.session, "commit"),
+                patch(
+                    "app.send_email_messages",
+                    return_value={"status": "sent", "sent": 1, "failed": 0},
+                ) as send_email,
+            ):
+                response = self.client.post(
+                    "/api/request-tracking/email-otp",
+                    json={"phone": "9876543210"},
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(added), 1)
+        challenge = added[0]
+        self.assertEqual(challenge.phone, "9876543210")
+        self.assertEqual(challenge.email, "latest@example.com")
+        self.assertEqual(response.json["challenge_id"], challenge.challenge_id)
+        self.assertNotIn("email", response.json)
+        recipient, message = send_email.call_args.args[0][0]
+        self.assertEqual(recipient, "requester")
+        self.assertEqual(message["To"], "latest@example.com")
+        self.assertEqual(message["Subject"], "Your Blood Bridge verification code")
+        plain_body = message.get_body(preferencelist=("plain",)).get_content()
+        code = plain_body.split("tracking verification code is ")[1][:6]
+        self.assertRegex(code, r"^\d{6}$")
+        self.assertIn("verify your email address", plain_body)
+        html_body = message.get_body(preferencelist=("html",))
+        self.assertIsNotNone(html_body)
+        html_content = html_body.get_content()
+        self.assertIn('class="otp-code"', html_content)
+        self.assertIn("font-size:32px;font-weight:700;letter-spacing:8px", html_content)
+        self.assertIn(code, html_content)
+        self.assertIn("request tracking page", html_content)
+        self.assertEqual(
+            challenge.code_hash,
+            blood_bridge.request_tracking_otp_hash(
+                challenge.phone, challenge.challenge_id, code
+            ),
+        )
+
+    def test_tracking_otp_reports_no_request_for_unmatched_phone(self):
+        request_query = MagicMock()
+        request_query.filter_by.return_value.order_by.return_value.first.return_value = (
+            None
+        )
+        challenge_query = MagicMock()
+        with blood_bridge.app.app_context():
+            with (
+                patch.object(blood_bridge.BloodRequest, "query", request_query),
+                patch.object(
+                    blood_bridge.BloodRequestTrackingOtp, "query", challenge_query
+                ),
+                patch(
+                    "app.consume_public_request_quota", return_value=(True, 900)
+                ),
+                patch.object(blood_bridge.db.session, "execute"),
+                patch.object(blood_bridge.db.session, "rollback"),
+                patch.object(blood_bridge.db.session, "add") as add,
+                patch("app.send_email_messages") as send_email,
+            ):
+                response = self.client.post(
+                    "/api/request-tracking/email-otp",
+                    json={"phone": "9876543210"},
+                )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(
+            response.json["message"],
+            "No blood request found for this phone number.",
+        )
+        challenge_query.filter_by.assert_not_called()
+        add.assert_not_called()
+        send_email.assert_not_called()
+
+    def test_tracking_otp_verification_grants_phone_and_email_scoped_access(self):
+        with blood_bridge.app.app_context():
+            code_hash = blood_bridge.request_tracking_otp_hash(
+                "9876543210", "track-challenge", "123456"
+            )
+        challenge = SimpleNamespace(
+            phone="9876543210",
+            email="attender@example.com",
+            challenge_id="track-challenge",
+            code_hash=code_hash,
+            expires_at=datetime.utcnow() + timedelta(minutes=5),
+            attempt_count=0,
+            verified_at=None,
+            consumed_at=None,
+        )
+        execute_result = MagicMock()
+        execute_result.scalar_one_or_none.return_value = challenge
+        with (
+            patch(
+                "app.consume_public_request_quota", return_value=(True, 900)
+            ),
+            patch.object(
+                blood_bridge.db.session, "execute", return_value=execute_result
+            ),
+            patch.object(blood_bridge.db.session, "commit"),
+        ):
+            response = self.client.post(
+                "/api/request-tracking/email-otp/verify",
+                json={
+                    "phone": "9876543210",
+                    "challenge_id": "track-challenge",
+                    "code": "123456",
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNotNone(challenge.consumed_at)
+        token = response.json["access_token"]
+        request_query = MagicMock()
+        request_query.filter_by.return_value.order_by.return_value.all.return_value = []
+        with blood_bridge.app.app_context():
+            with (
+                patch.object(blood_bridge.BloodRequest, "query", request_query),
+                patch("app.consume_public_request_quota", return_value=(True, 900)),
+            ):
+                tracked = self.client.get(
+                    "/api/request-tracking/requests",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+
+        self.assertEqual(tracked.status_code, 200)
+        request_query.filter_by.assert_called_once_with(
+            attender_phone="9876543210",
+            attender_email="attender@example.com",
+        )
+
+    def test_tracking_requests_require_verified_access(self):
+        query = MagicMock()
+        with blood_bridge.app.app_context():
+            with patch.object(blood_bridge.BloodRequest, "query", query):
+                response = self.client.get("/api/request-tracking/requests")
+
+        self.assertEqual(response.status_code, 401)
+        query.filter_by.assert_not_called()
+
+    def test_requester_can_confirm_an_accepted_donation(self):
+        with blood_bridge.app.app_context():
+            token = blood_bridge.URLSafeTimedSerializer(
+                blood_bridge.app.config["SECRET_KEY"],
+                salt="blood-request-tracking-session",
+            ).dumps(
+                {"phone": "9876543210", "email": "attender@example.com"}
+            )
+        donor = SimpleNamespace(
+            donor_id=7,
+            blood_group="O+",
+            last_donation_date=None,
+            eligible_status="eligible",
+            availability_status="available",
+        )
+        match = SimpleNamespace(
+            donor_id=7,
+            response_status="accepted",
+            completed_at=None,
+            donor=donor,
+        )
+        record = SimpleNamespace(
+            request_id=41,
+            request_status="accepted",
+            accepted_donor_id=7,
+            accepted_at=datetime.utcnow(),
+            required_units=1,
+            hospital_name="City Hospital",
+        )
+        match_query = MagicMock()
+        match_query.filter_by.return_value.with_for_update.return_value.first.return_value = (
+            match
+        )
+        match_query.filter_by.return_value.with_for_update.return_value.all.return_value = [
+            match
+        ]
+        with blood_bridge.app.app_context():
+            with (
+                patch("app.tracked_blood_request", return_value=record),
+                patch.object(blood_bridge.BloodRequestDonor, "query", match_query),
+                patch("app.serialize_request", return_value={"status": "completed"}),
+                patch.object(blood_bridge.db.session, "add"),
+                patch.object(blood_bridge.db.session, "commit"),
+            ):
+                response = self.client.post(
+                    "/api/request-tracking/requests/41/complete",
+                    json={"donor_id": 7},
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNotNone(match.completed_at)
+        self.assertEqual(record.request_status, "completed")
+        self.assertEqual(donor.eligible_status, "ineligible")
+        self.assertEqual(donor.availability_status, "unavailable")
+
+    def test_requester_can_cancel_pending_request_without_accepted_donor(self):
+        with blood_bridge.app.app_context():
+            token = blood_bridge.URLSafeTimedSerializer(
+                blood_bridge.app.config["SECRET_KEY"],
+                salt="blood-request-tracking-session",
+            ).dumps(
+                {"phone": "9876543210", "email": "attender@example.com"}
+            )
+        record = SimpleNamespace(request_id=41, request_status="pending")
+        match_query = MagicMock()
+        match_query.filter_by.return_value.with_for_update.return_value.all.return_value = (
+            []
+        )
+        with blood_bridge.app.app_context():
+            with (
+                patch("app.tracked_blood_request", return_value=record),
+                patch.object(blood_bridge.BloodRequestDonor, "query", match_query),
+                patch("app.serialize_request", return_value={"status": "cancelled"}),
+                patch.object(blood_bridge.db.session, "commit"),
+            ):
+                response = self.client.post(
+                    "/api/request-tracking/requests/41/cancel",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(record.request_status, "cancelled")
+
+    def test_requester_cannot_cancel_request_with_accepted_donor(self):
+        with blood_bridge.app.app_context():
+            token = blood_bridge.URLSafeTimedSerializer(
+                blood_bridge.app.config["SECRET_KEY"],
+                salt="blood-request-tracking-session",
+            ).dumps(
+                {"phone": "9876543210", "email": "attender@example.com"}
+            )
+        record = SimpleNamespace(request_id=41, request_status="pending")
+        match_query = MagicMock()
+        match_query.filter_by.return_value.with_for_update.return_value.all.return_value = [
+            SimpleNamespace(response_status="accepted", completed_at=None)
+        ]
+        with blood_bridge.app.app_context():
+            with (
+                patch("app.tracked_blood_request", return_value=record),
+                patch.object(blood_bridge.BloodRequestDonor, "query", match_query),
+                patch.object(blood_bridge.db.session, "commit") as commit,
+            ):
+                response = self.client.post(
+                    "/api/request-tracking/requests/41/cancel",
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(record.request_status, "pending")
+        commit.assert_not_called()
+
+    def test_requester_can_reraise_an_active_request(self):
+        with blood_bridge.app.app_context():
+            token = blood_bridge.URLSafeTimedSerializer(
+                blood_bridge.app.config["SECRET_KEY"],
+                salt="blood-request-tracking-session",
+            ).dumps(
+                {"phone": "9876543210", "email": "attender@example.com"}
+            )
+        record = SimpleNamespace(
+            request_id=41,
+            request_status="accepted",
+            required_units=2,
+            donor_matches=[],
+        )
+        reraise_query = MagicMock()
+        reraise_query.filter_by.return_value.first.return_value = None
+        reraise_query.filter_by.return_value.order_by.return_value.first.return_value = (
+            None
+        )
+        match_query = MagicMock()
+        match_query.filter_by.return_value.with_for_update.return_value.all.return_value = (
+            []
+        )
+        donor, user = SimpleNamespace(), SimpleNamespace(user_id=12)
+        added = []
+        with blood_bridge.app.app_context():
+            with (
+                patch("app.tracked_blood_request", return_value=record),
+                patch.object(blood_bridge.BloodRequestReraise, "query", reraise_query),
+                patch.object(blood_bridge.BloodRequestDonor, "query", match_query),
+                patch(
+                    "app.notify_eligible_donors", return_value=[(donor, user)]
+                ),
+                patch("app.email_matching_donors"),
+                patch("app.serialize_request", return_value={"status": "pending"}),
+                patch.object(blood_bridge.db.session, "add", side_effect=added.append),
+                patch.object(blood_bridge.db.session, "commit"),
+            ):
+                response = self.client.post(
+                    "/api/request-tracking/requests/41/reraise",
+                    json={"idempotency_key": "client-generated-key-123456"},
+                    headers={"Authorization": f"Bearer {token}"},
+                )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["notification_count"], 1)
+        self.assertIsNone(added[0].requester_user_id)
+        self.assertEqual(added[0].notification_count, 1)
+        self.assertEqual(record.request_status, "pending")
 
     def test_guest_request_rejects_honeypot_submission(self):
         payload = self.valid_payload()

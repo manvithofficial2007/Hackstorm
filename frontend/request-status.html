@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Track Blood Request – Blood Bridge</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/forms.css" />
+  <link rel="stylesheet" href="css/request-status.css" />
+</head>
+<body>
+<nav class="navbar">
+  <div class="container navbar-inner">
+    <a class="navbar-brand" href="index.html">
+      <span class="brand-icon" aria-hidden="true"><i data-lucide="droplet"></i></span>
+      Blood Bridge
+    </a>
+    <ul class="navbar-nav">
+      <li><a class="nav-link" href="index.html">Home</a></li>
+      <li><a class="nav-link" href="blood-request.html">Request Blood</a></li>
+    </ul>
+  </div>
+</nav>
+
+<main class="form-page tracking-page">
+  <div class="container">
+    <div class="form-card tracking-shell">
+      <header class="tracking-page-header">
+        <span class="tracking-eyebrow"><i data-lucide="activity" aria-hidden="true"></i> Request portal</span>
+        <h1 class="form-card-title">Track your blood request</h1>
+        <p class="form-card-subtitle">Check request progress, donor updates, and manage your active request.</p>
+      </header>
+
+      <div id="tracking-alert" class="alert" style="display:none; margin-bottom:20px;" role="alert"></div>
+
+      <section id="tracking-verification" class="tracking-verification" aria-labelledby="tracking-verification-title">
+        <h2 id="tracking-verification-title" class="tracking-section-title">Verify your phone number</h2>
+        <p class="tracking-section-description">Enter the 10-digit mobile number from your request. We’ll email a one-time code to the address used for your latest request.</p>
+        <form id="tracking-phone-form" novalidate>
+        <div class="form-group">
+          <label for="tracking-phone">Mobile number</label>
+          <div class="verification-input-row">
+            <input class="form-control" id="tracking-phone" type="tel" inputmode="numeric" maxlength="10" autocomplete="tel" pattern="[0-9]{10}" placeholder="10-digit mobile number" aria-describedby="tracking-phone-hint" required />
+            <button type="submit" class="btn btn-primary" id="tracking-send-code">Send code</button>
+          </div>
+          <small id="tracking-phone-hint" class="field-hint">Your phone number is matched with the email on your request.</small>
+        </div>
+        </form>
+
+        <form id="tracking-otp-form" class="tracking-otp-form" style="display:none;" novalidate>
+          <div class="form-group">
+            <label for="tracking-code">Six-digit email code</label>
+            <div class="verification-input-row">
+              <input class="form-control tracking-code-input" id="tracking-code" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" required />
+              <button type="submit" class="btn btn-primary" id="tracking-verify-code">Verify &amp; view</button>
+            </div>
+            <small id="tracking-code-hint" class="field-hint">The code expires in 10 minutes.</small>
+          </div>
+        </form>
+      </section>
+
+      <section id="tracking-results" style="display:none;" aria-live="polite">
+        <div class="tracking-results-header">
+          <div>
+            <span class="tracking-eyebrow">Overview</span>
+            <h2 class="tracking-section-title">Your requests</h2>
+          </div>
+          <span class="tracking-secure-note"><i data-lucide="lock-keyhole" aria-hidden="true"></i> Private to you</span>
+        </div>
+        <div id="tracking-request-list"></div>
+      </section>
+
+      <footer class="tracking-footer"><a href="blood-request.html">Submit a new blood request</a></footer>
+    </div>
+  </div>
+</main>
+
+<div id="toast-container" aria-live="polite"></div>
+<script src="js/lucide.min.js"></script>
+<script src="js/api.js"></script>
+<script src="js/request-tracking.js?v=4"></script>
+</body>
+</html>

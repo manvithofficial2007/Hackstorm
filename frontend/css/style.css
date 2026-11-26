@@ -243,6 +243,8 @@ h1, h2, h3, h4, h5, h6 {
   color: var(--color-primary);
   letter-spacing: -.3px;
 }
+.navbar-brand:hover,
+.auth-logo:hover { text-decoration: none; }
 
 .navbar-brand .brand-icon {
   width: 32px;

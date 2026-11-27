@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta
 from email.message import EmailMessage
 from email.utils import formataddr, parseaddr
 from functools import wraps
+from io import BytesIO
 
 import click
 from flask import Flask, jsonify, request, send_file, send_from_directory
@@ -33,7 +34,25 @@ DONATION_INTERVAL_DAYS = int(os.getenv("DONATION_INTERVAL_DAYS", "90"))
 PRIVATE_UPLOAD_DIR = os.getenv(
     "PRIVATE_UPLOAD_DIR", os.path.join(BASE_DIR, "instance", "private_uploads")
 )
-MAX_DOCUMENT_SIZE = 5 * 1024 * 1024
+MAX_DOCUMENT_SIZE = 2 * 1024 * 1024
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
+SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+SUPABASE_DOCUMENT_BUCKETS = {
+    "identity_document": "identity-proofs",
+    "medical_certificate": "medical-certificates",
+}
+SUPABASE_STORAGE_REFERENCE = re.compile(
+    r"supabase://(identity-proofs|medical-certificates)/"
+    r"([a-f0-9]{48}\.(?:pdf|jpg|jpeg|png))"
+)
+if bool(SUPABASE_URL) != bool(SUPABASE_SERVICE_ROLE_KEY):
+    raise RuntimeError(
+        "Set both SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to enable Supabase Storage."
+    )
+if SUPABASE_URL:
+    supabase_url_parts = urllib.parse.urlsplit(SUPABASE_URL)
+    if supabase_url_parts.scheme != "https" or not supabase_url_parts.netloc:
+        raise RuntimeError("SUPABASE_URL must be an HTTPS project URL.")
 DONOR_CONSENT_VERSION = "1.0"
 REQUEST_EMAIL_OTP_TTL_MINUTES = 10
 REQUEST_EMAIL_OTP_RESEND_SECONDS = 60
@@ -862,6 +881,58 @@ def donor_consent_complete(data):
     return all(form_boolean(data.get(field)) for field in DONOR_CONSENT_FIELDS)
 
 
+def supabase_storage_request(method, bucket, object_name, content=None, mimetype=None):
+    if not SUPABASE_URL or not SUPABASE_SERVICE_ROLE_KEY:
+        raise OSError("Supabase Storage credentials are not configured.")
+    if bucket not in SUPABASE_DOCUMENT_BUCKETS.values():
+        raise ValueError("Unrecognized Supabase Storage bucket.")
+
+    encoded_bucket = urllib.parse.quote(bucket, safe="")
+    encoded_object = urllib.parse.quote(object_name, safe="")
+    url = f"{SUPABASE_URL}/storage/v1/object/{encoded_bucket}"
+    headers = {
+        "apikey": SUPABASE_SERVICE_ROLE_KEY,
+        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
+    }
+    if method == "DELETE":
+        data = json.dumps({"prefixes": [object_name]}).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    elif method == "GET":
+        data = None
+        url += f"/{encoded_object}"
+    elif method == "POST":
+        if content is None or not mimetype:
+            raise ValueError("Upload content and MIME type are required.")
+        data = content
+        headers["Content-Type"] = mimetype
+        url += f"/{encoded_object}"
+    else:
+        raise ValueError("Unsupported Supabase Storage operation.")
+
+    storage_request = urllib.request.Request(
+        url,
+        data=data,
+        headers=headers,
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(storage_request, timeout=30) as response:
+            return response.read()
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            raise FileNotFoundError("Supabase Storage object was not found.") from error
+        raise OSError(
+            f"Supabase Storage request failed with HTTP {error.code}."
+        ) from error
+    except urllib.error.URLError as error:
+        raise OSError("Could not reach Supabase Storage.") from error
+
+
+def parse_supabase_storage_reference(reference):
+    match = SUPABASE_STORAGE_REFERENCE.fullmatch(str(reference or ""))
+    return (match.group(1), match.group(2)) if match else None
+
+
 def store_application_documents(required, previous=None):
     previous = previous or {}
     stored = {}
@@ -877,37 +948,68 @@ def store_application_documents(required, previous=None):
             continue
 
         extension = os.path.splitext(uploaded.filename)[1].lower()
-        signature, _ = ALLOWED_DOCUMENTS.get(extension, (None, None))
+        signature, mimetype = ALLOWED_DOCUMENTS.get(extension, (None, None))
         if signature is None:
             raise ValueError("Documents must be PDF, JPG, JPEG, or PNG files.")
         content = uploaded.stream.read(MAX_DOCUMENT_SIZE + 1)
         uploaded.stream.seek(0)
         if len(content) > MAX_DOCUMENT_SIZE:
-            raise ValueError("Each document must be 5 MB or smaller.")
+            raise ValueError("Each document must be 2 MB or smaller.")
         if not content.startswith(signature):
             raise ValueError("A document's file type does not match its contents.")
-        filename = secrets.token_hex(24) + extension
-        path = os.path.join(PRIVATE_UPLOAD_DIR, filename)
-        stored[field] = filename
-        pending_files.append((path, content))
 
-    os.makedirs(PRIVATE_UPLOAD_DIR, exist_ok=True)
+        filename = secrets.token_hex(24) + extension
+        bucket = SUPABASE_DOCUMENT_BUCKETS[field]
+        if SUPABASE_URL:
+            reference = f"supabase://{bucket}/{filename}"
+            pending_files.append((reference, bucket, filename, content, mimetype))
+        else:
+            reference = os.path.join(PRIVATE_UPLOAD_DIR, filename)
+            pending_files.append((reference, None, filename, content, mimetype))
+        stored[field] = f"supabase://{bucket}/{filename}" if SUPABASE_URL else filename
+
+    if not SUPABASE_URL and pending_files:
+        os.makedirs(PRIVATE_UPLOAD_DIR, exist_ok=True)
     created_paths = []
     try:
-        for path, content in pending_files:
-            with open(path, "xb") as document:
-                document.write(content)
-            created_paths.append(path)
+        for reference, bucket, filename, content, mimetype in pending_files:
+            created_paths.append(reference)
+            if bucket:
+                supabase_storage_request(
+                    "POST", bucket, filename, content=content, mimetype=mimetype
+                )
+            else:
+                with open(reference, "xb") as document:
+                    document.write(content)
     except OSError:
-        discard_private_files(created_paths + [path])
+        discard_private_files(created_paths)
         raise
     return stored, created_paths
 
 
 def discard_private_files(paths):
     for path in paths:
+        storage_reference = parse_supabase_storage_reference(path)
+        if storage_reference:
+            bucket, object_name = storage_reference
+            try:
+                supabase_storage_request("DELETE", bucket, object_name)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                app.logger.exception(
+                    "Failed to clean up Supabase Storage object %s", object_name
+                )
+            continue
+        if str(path).startswith("supabase://"):
+            app.logger.error("Invalid Supabase Storage reference during cleanup.")
+            continue
+
+        local_path = (
+            path if os.path.isabs(path) else os.path.join(PRIVATE_UPLOAD_DIR, path)
+        )
         try:
-            os.remove(path)
+            os.remove(local_path)
         except FileNotFoundError:
             pass
 
@@ -1956,7 +2058,7 @@ def resubmit_donor_application():
         return jsonify(message="Could not resubmit donor application."), 500
 
     replaced_paths = [
-        os.path.join(PRIVATE_UPLOAD_DIR, previous)
+        previous
         for previous in old_paths
         if previous
         and previous not in {
@@ -3487,28 +3589,51 @@ def update_donor_application_status(donor_id):
 @roles_required("medical_officer")
 def medical_officer_application_document(donor_id, document_type):
     field_by_type = {
-        "identity": "identity_document_path",
-        "medical-certificate": "medical_certificate_path",
+        "identity": ("identity_document_path", "identity_document"),
+        "medical-certificate": ("medical_certificate_path", "medical_certificate"),
     }
-    field = field_by_type.get(document_type)
-    if field is None:
+    document = field_by_type.get(document_type)
+    if document is None:
         return jsonify(message="Document not found."), 404
+    field, bucket_key = document
     donor = db.session.get(DonorDetails, donor_id)
     if donor is None:
         return jsonify(message="Donor application not found."), 404
     filename = getattr(donor, field)
-    if not filename or not re.fullmatch(
-        r"[a-f0-9]{48}\.(?:pdf|jpg|jpeg|png)", filename
-    ):
+    if not filename:
         return jsonify(message="Document not found."), 404
-    path = os.path.realpath(os.path.join(PRIVATE_UPLOAD_DIR, filename))
-    if os.path.commonpath((os.path.realpath(PRIVATE_UPLOAD_DIR), path)) != os.path.realpath(
-        PRIVATE_UPLOAD_DIR
-    ) or not os.path.isfile(path):
-        return jsonify(message="Document not found."), 404
+    storage_reference = parse_supabase_storage_reference(filename)
+    if str(filename).startswith("supabase://"):
+        expected_bucket = SUPABASE_DOCUMENT_BUCKETS[bucket_key]
+        if not storage_reference or storage_reference[0] != expected_bucket:
+            return jsonify(message="Document not found."), 404
+        storage_bucket, object_name = storage_reference
+        try:
+            document_content = supabase_storage_request(
+                "GET", storage_bucket, object_name
+            )
+        except FileNotFoundError:
+            return jsonify(message="Document not found."), 404
+        except OSError:
+            app.logger.exception(
+                "Failed to retrieve Supabase Storage document for donor %s", donor_id
+            )
+            return jsonify(message="Could not retrieve the document."), 502
+        document_source = BytesIO(document_content)
+        filename = object_name
+    else:
+        if not re.fullmatch(r"[a-f0-9]{48}\.(?:pdf|jpg|jpeg|png)", filename):
+            return jsonify(message="Document not found."), 404
+        path = os.path.realpath(os.path.join(PRIVATE_UPLOAD_DIR, filename))
+        if os.path.commonpath(
+            (os.path.realpath(PRIVATE_UPLOAD_DIR), path)
+        ) != os.path.realpath(PRIVATE_UPLOAD_DIR) or not os.path.isfile(path):
+            return jsonify(message="Document not found."), 404
+        document_source = path
+
     _, mimetype = ALLOWED_DOCUMENTS[os.path.splitext(filename)[1].lower()]
     response = send_file(
-        path,
+        document_source,
         mimetype=mimetype,
         as_attachment=False,
         download_name=f"{document_type}.{os.path.splitext(filename)[1].lower().lstrip('.')}",

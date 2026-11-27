@@ -157,7 +157,11 @@ Follow the prompts, then sign in at `http://127.0.0.1:5000/medical-officer-login
 
 Donor registrations include a health questionnaire and identity and medical documents. Medical officers review applications in the separate Medical Officer dashboard. Rejecting an application or marking it defective requires remarks. Defective donors can sign in, correct their application, replace either document, and resubmit without creating another donor account. Only accepted donors can access donor features.
 
-Uploads are stored outside the static frontend at `instance\private_uploads` by default. Set `PRIVATE_UPLOAD_DIR` to a protected persistent directory in production; do not point it inside `frontend` or serve it through a public web server. The application stores only generated filenames in the selected database and streams documents through medical-officer-authorized endpoints. Access to these documents and health information requires an active Medical Officer JWT.
+## Private Supabase document storage
+
+The donor upload backend accepts PDF, JPG/JPEG, and PNG files up to 2 MB each. To store uploads in Supabase, create the private `identity-proofs` and `medical-certificates` buckets with those MIME types and a 2 MB bucket limit. In Render, set `SUPABASE_URL` to the Supabase project URL and `SUPABASE_SERVICE_ROLE_KEY` to the service-role key. Keep the key server-side only; the backend uses it to upload, retrieve, and remove objects from the private buckets. Medical-officer-authorized endpoints continue to control document downloads.
+
+If these Supabase storage variables are not set, local development continues to store files under `instance\private_uploads` by default. Set `PRIVATE_UPLOAD_DIR` to a protected persistent directory if using local storage in production; do not point it inside `frontend` or serve it through a public web server. Existing local uploads are not moved to Supabase automatically.
 
 The health endpoint is `http://127.0.0.1:5000/api/health`; its `database` value reports the active backend (`mysql` or `postgresql`).
 

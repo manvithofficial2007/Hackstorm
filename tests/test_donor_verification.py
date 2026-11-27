@@ -170,6 +170,100 @@ class DonorVerificationTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "does not match"):
                         blood_bridge.store_application_documents(required=True)
 
+    def test_application_documents_upload_to_their_private_supabase_buckets(self):
+        uploaded_objects = []
+
+        def record_upload(method, bucket, object_name, content=None, mimetype=None):
+            uploaded_objects.append((method, bucket, object_name, content, mimetype))
+
+        with (
+            patch.object(blood_bridge, "SUPABASE_URL", "https://project.supabase.co"),
+            patch.object(blood_bridge, "SUPABASE_SERVICE_ROLE_KEY", "service-role-key"),
+            patch(
+                "app.supabase_storage_request",
+                side_effect=record_upload,
+            ),
+            blood_bridge.app.test_request_context(
+                "/api/donors/register",
+                method="POST",
+                data={
+                    "identity_document": (
+                        BytesIO(b"%PDF-1.4 identity"),
+                        "identity.pdf",
+                    ),
+                    "medical_certificate": (
+                        BytesIO(b"\x89PNG\r\n\x1a\ncertificate"),
+                        "certificate.png",
+                    ),
+                },
+            ),
+        ):
+            saved, created = blood_bridge.store_application_documents(required=True)
+
+        self.assertRegex(
+            saved["identity_document"],
+            r"^supabase://identity-proofs/[a-f0-9]{48}\.pdf$",
+        )
+        self.assertRegex(
+            saved["medical_certificate"],
+            r"^supabase://medical-certificates/[a-f0-9]{48}\.png$",
+        )
+        self.assertEqual(created, [saved["identity_document"], saved["medical_certificate"]])
+        self.assertEqual(
+            [item[1] for item in uploaded_objects],
+            ["identity-proofs", "medical-certificates"],
+        )
+        self.assertEqual([item[4] for item in uploaded_objects], ["application/pdf", "image/png"])
+
+    def test_supabase_storage_upload_uses_private_object_endpoint_and_server_key(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"Key":"object"}'
+        object_name = f"{'c' * 48}.pdf"
+        with (
+            patch.object(blood_bridge, "SUPABASE_URL", "https://project.supabase.co"),
+            patch.object(
+                blood_bridge, "SUPABASE_SERVICE_ROLE_KEY", "server-only-test-key"
+            ),
+            patch(
+                "app.urllib.request.urlopen",
+                return_value=response,
+            ) as urlopen,
+        ):
+            result = blood_bridge.supabase_storage_request(
+                "POST",
+                "identity-proofs",
+                object_name,
+                content=b"%PDF-1.4 document",
+                mimetype="application/pdf",
+            )
+
+        request = urlopen.call_args.args[0]
+        self.assertEqual(result, b'{"Key":"object"}')
+        self.assertEqual(
+            request.full_url,
+            f"https://project.supabase.co/storage/v1/object/identity-proofs/{object_name}",
+        )
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(request.get_header("Apikey"), "server-only-test-key")
+        self.assertEqual(request.data, b"%PDF-1.4 document")
+
+    def test_application_document_upload_rejects_files_over_two_megabytes(self):
+        oversized_pdf = b"%PDF-" + b"a" * blood_bridge.MAX_DOCUMENT_SIZE
+        with blood_bridge.app.test_request_context(
+            "/api/donors/register",
+            method="POST",
+            data={
+                "identity_document": (BytesIO(oversized_pdf), "identity.pdf"),
+                "medical_certificate": (
+                    BytesIO(b"%PDF-1.4 certificate"),
+                    "certificate.pdf",
+                ),
+            },
+        ):
+            with self.assertRaisesRegex(ValueError, "2 MB or smaller"):
+                blood_bridge.store_application_documents(required=True)
+
     def test_health_questionnaire_requires_all_answers(self):
         with self.assertRaisesRegex(ValueError, "Answer every"):
             blood_bridge.parse_health_questionnaire({"medical_conditions": "no"})
@@ -999,6 +1093,36 @@ class DonorVerificationTests(unittest.TestCase):
                 self.assertIn("inline", response.headers["Content-Disposition"])
             finally:
                 response.close()
+
+    def test_medical_officer_downloads_supabase_documents_from_private_bucket(self):
+        object_name = f"{'b' * 48}.pdf"
+        donor = SimpleNamespace(
+            identity_document_path=f"supabase://identity-proofs/{object_name}"
+        )
+        medical_officer = SimpleNamespace(
+            user_id=3, role="medical_officer", account_status="active"
+        )
+        with (
+            patch("app.current_user", return_value=medical_officer),
+            patch.object(blood_bridge.db.session, "get", return_value=donor),
+            patch.object(
+                blood_bridge,
+                "supabase_storage_request",
+                return_value=b"%PDF-1.4 private preview",
+            ) as storage_request,
+        ):
+            response = self.client.get(
+                "/api/medical-officer/applications/1/documents/identity",
+                headers=self.auth_headers(self.medical_officer_token),
+            )
+        try:
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.mimetype, "application/pdf")
+            storage_request.assert_called_once_with(
+                "GET", "identity-proofs", object_name
+            )
+        finally:
+            response.close()
 
     def test_rejecting_or_marking_defective_requires_remarks(self):
         donor_application = SimpleNamespace(verification_status="pending")

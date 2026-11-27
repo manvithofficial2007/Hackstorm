@@ -1,12 +1,11 @@
 # Blood Bridge
 
-Blood Bridge serves the existing HTML/CSS/JavaScript frontend from a Flask API and stores application data in MySQL. The backend does not fall back to SQLite: if MySQL is not configured or cannot be reached, it stops with an error instead of accepting registrations into a different database.
+Blood Bridge serves the existing HTML/CSS/JavaScript frontend from a Flask API and stores application data in MySQL or PostgreSQL (including Supabase). The backend does not fall back to SQLite: if the selected database is not configured or cannot be reached, it stops with an error instead of accepting registrations into a different database.
 
 ## Requirements
 
 - Python 3.10 or later
-- MySQL Community Server running locally
-- MySQL Workbench (for creating the schema)
+- MySQL Community Server and MySQL Workbench for MySQL, or a Supabase project for PostgreSQL
 
 ## Windows PowerShell setup
 
@@ -32,6 +31,19 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 
 The schema does not insert sample dashboard records. Register donor/admin accounts and add blood-bank contact records through the admin app. Blood banks do not have login accounts or dashboards.
 
+## Use Supabase PostgreSQL instead
+
+1. In Supabase, open **SQL Editor**, create a query, paste the complete contents of `database\blood_bridge_schema_supabase_postgres.sql`, and run it.
+2. In **Project Settings → Database**, copy the PostgreSQL connection string. Use the database password and the `postgres` database.
+3. In PowerShell, set `DATABASE_URL` to that connection string. Replace the placeholders with your project details; URL-encode special characters in the password:
+
+```powershell
+$env:DATABASE_URL = "postgresql://postgres:[PASSWORD]@db.[PROJECT-REF].supabase.co:5432/postgres"
+python app.py
+```
+
+`DATABASE_URL` selects PostgreSQL and takes precedence over the MySQL environment variables. The app enables SSL for remote PostgreSQL connections and reports `postgresql` at `/api/health`. To switch back to MySQL in the same PowerShell window, remove `DATABASE_URL` and set the `MYSQL_*` variables shown below. Never commit database credentials.
+
 ## Configure and run
 
 In the same PowerShell window where you will run Flask, set your MySQL connection details. Replace the password with the one configured for your MySQL account:
@@ -56,9 +68,9 @@ For two computers on the same LAN, replace `192.168.1.25` with the LifeLink comp
 
 For the hosted Blood Bridge service, set `LIFELINK_BASE_URL=https://lifelink-blood-bank.onrender.com` in the Blood Bridge service's Render environment. No `LIFELINK_API_SECRET` is required for these read-only endpoints. Save the environment change and redeploy/restart Blood Bridge.
 
-For LifeLink running on the same computer, set `$env:LIFELINK_BASE_URL = "http://127.0.0.1:5001"` in the same PowerShell window before starting Blood Bridge. This setting is optional; the normal MySQL variables are still required.
+For LifeLink running on the same computer, set `$env:LIFELINK_BASE_URL = "http://127.0.0.1:5001"` in the same PowerShell window before starting Blood Bridge. This setting is optional; the selected database connection settings are still required.
 
-On startup, Flask checks the MySQL connection and verifies the database schema. If the check succeeds, open:
+On startup, Flask checks the selected database connection and verifies the database schema. If the check succeeds, open:
 
 ```text
 http://127.0.0.1:5000/
@@ -117,7 +129,7 @@ Before deploying the guest-request changes, back up TiDB and execute `database\b
 
 ## Create the first admin account
 
-Admin registration is not available on the public signup page. In a second PowerShell window, change to the project root, configure the same MySQL environment variables from above, activate the virtual environment, then run:
+Admin registration is not available on the public signup page. In a second PowerShell window, change to the project root, configure the selected database connection settings (the same `DATABASE_URL` for Supabase, or the `MYSQL_*` settings for MySQL), activate the virtual environment, then run:
 
 ```powershell
 .\.venv\Scripts\Activate.ps1
@@ -133,7 +145,7 @@ Follow the prompts. The password is requested securely and stored only as a Werk
 
 ## Create a medical officer account
 
-Medical officers use a separate login and verification dashboard. Public signup cannot create a medical officer account. With the MySQL environment variables configured, create an account from the project root:
+Medical officers use a separate login and verification dashboard. Public signup cannot create a medical officer account. With the selected database connection settings configured, create an account from the project root:
 
 ```powershell
 python -m flask --app app create-medical-officer
@@ -145,9 +157,9 @@ Follow the prompts, then sign in at `http://127.0.0.1:5000/medical-officer-login
 
 Donor registrations include a health questionnaire and identity and medical documents. Medical officers review applications in the separate Medical Officer dashboard. Rejecting an application or marking it defective requires remarks. Defective donors can sign in, correct their application, replace either document, and resubmit without creating another donor account. Only accepted donors can access donor features.
 
-Uploads are stored outside the static frontend at `instance\private_uploads` by default. Set `PRIVATE_UPLOAD_DIR` to a protected persistent directory in production; do not point it inside `frontend` or serve it through a public web server. The application stores only generated filenames in MySQL and streams documents through medical-officer-authorized endpoints. Access to these documents and health information requires an active Medical Officer JWT.
+Uploads are stored outside the static frontend at `instance\private_uploads` by default. Set `PRIVATE_UPLOAD_DIR` to a protected persistent directory in production; do not point it inside `frontend` or serve it through a public web server. The application stores only generated filenames in the selected database and streams documents through medical-officer-authorized endpoints. Access to these documents and health information requires an active Medical Officer JWT.
 
-The health endpoint is `http://127.0.0.1:5000/api/health`; it reports `{"status":"ok","database":"mysql"}` when the app is running.
+The health endpoint is `http://127.0.0.1:5000/api/health`; its `database` value reports the active backend (`mysql` or `postgresql`).
 
 ## Confirm registrations are saved in MySQL
 
@@ -167,8 +179,8 @@ When an administrator adds a blood bank, only its identity, location, and contac
 ## Notes
 
 - Login sessions are scoped to the current browser tab and are cleared when the tab closes. The app also verifies the saved session with the backend when a page loads; if the server is unavailable or the session is no longer valid, it clears the session and returns to the home page.
-- The existing `blood_bridge.db` SQLite file is not used by this backend and is left untouched. Existing data in that file is not automatically copied to MySQL.
-- If startup reports a connection error, check the MySQL service, username/password, port, and database name. If it reports missing tables, execute the SQL schema script in Workbench.
+- The existing `blood_bridge.db` SQLite file is not used by this backend and is left untouched. Existing data in that file is not automatically copied to the selected database.
+- If startup reports a connection error, check your selected database service and connection settings. If it reports missing tables, execute the matching MySQL or Supabase PostgreSQL schema script.
 - For a MySQL password containing special characters, the individual `MYSQL_*` settings above avoid URL-encoding issues.
 - The donor interval defaults to 90 days. To override it for a run, set `$env:DONATION_INTERVAL_DAYS = "90"` before starting Flask.
 - If you created the database using an older schema version, run `database\remove_demo_seed_data.sql` once in MySQL Workbench to remove only the four original sample blood banks and their stock.

@@ -58,26 +58,36 @@ QUESTIONNAIRE_FIELDS = (
 )
 
 
-def mysql_database_url():
-    """Build a MySQL-only URL. Never silently redirect data to a local database."""
+def database_url():
+    """Select MySQL or PostgreSQL explicitly; never fall back to another database."""
     database_url = os.getenv("DATABASE_URL")
     if database_url:
         parsed_url = make_url(database_url)
-        if parsed_url.drivername != "mysql+pymysql":
+        if parsed_url.drivername in {"postgres", "postgresql"}:
+            parsed_url = parsed_url.set(drivername="postgresql+psycopg2")
+        if parsed_url.drivername not in {"mysql+pymysql", "postgresql+psycopg2"}:
             raise RuntimeError(
-                "DATABASE_URL must use mysql+pymysql. SQLite is intentionally disabled."
+                "DATABASE_URL must use mysql+pymysql or postgresql[+psycopg2]. "
+                "SQLite is intentionally disabled."
             )
-        expected_database = os.getenv("MYSQL_DATABASE", "blood_bridge")
+        database_backend = parsed_url.get_backend_name()
+        expected_database = (
+            os.getenv("MYSQL_DATABASE", "blood_bridge")
+            if database_backend == "mysql"
+            else os.getenv("POSTGRES_DATABASE", "postgres")
+        )
         if parsed_url.database != expected_database:
             raise RuntimeError(
-                f"DATABASE_URL must target the {expected_database!r} MySQL database."
+                f"DATABASE_URL must target the {expected_database!r} "
+                f"{database_backend} database."
             )
-        return database_url
+        return parsed_url.render_as_string(hide_password=False)
 
     if "MYSQL_PASSWORD" not in os.environ:
         raise RuntimeError(
-            "MySQL credentials are not configured. Set MYSQL_PASSWORD (and optionally "
-            "MYSQL_HOST, MYSQL_PORT, MYSQL_USER, MYSQL_DATABASE) in PowerShell."
+            "Database credentials are not configured. Set DATABASE_URL for PostgreSQL, "
+            "or MYSQL_PASSWORD (and optionally MYSQL_HOST, MYSQL_PORT, MYSQL_USER, "
+            "MYSQL_DATABASE) for MySQL."
         )
 
     return URL.create(
@@ -91,8 +101,10 @@ def mysql_database_url():
     ).render_as_string(hide_password=False)
 
 
-database_uri = mysql_database_url()
-database_host = (make_url(database_uri).host or "localhost").lower()
+database_uri = database_url()
+database_url_info = make_url(database_uri)
+database_backend = database_url_info.get_backend_name()
+database_host = (database_url_info.host or "localhost").lower()
 remote_database = database_host not in {"localhost", "127.0.0.1", "::1"}
 
 app = Flask(__name__, static_folder=FRONTEND_DIR, static_url_path="")
@@ -105,7 +117,13 @@ app.config.update(
     SQLALCHEMY_DATABASE_URI=database_uri,
     SQLALCHEMY_TRACK_MODIFICATIONS=False,
     SQLALCHEMY_ENGINE_OPTIONS=(
-        {"connect_args": {"ssl": ssl.create_default_context()}}
+        {
+            "connect_args": (
+                {"sslmode": "require"}
+                if database_backend == "postgresql"
+                else {"ssl": ssl.create_default_context()}
+            )
+        }
         if remote_database
         else {}
     ),
@@ -440,15 +458,16 @@ def ensure_missing_columns(table_name, column_definitions):
 
 
 def database_startup_check():
-    """Fail startup unless the configured MySQL database and project tables are usable."""
+    """Fail startup unless the configured database and project tables are usable."""
+    datetime_type = "TIMESTAMP" if database_backend == "postgresql" else "DATETIME"
     try:
         with db.engine.connect() as connection:
             connection.execute(text("SELECT 1"))
         existing_tables = set(inspect(db.engine).get_table_names())
     except SQLAlchemyError as error:
         raise RuntimeError(
-            "Could not connect to MySQL. Check that MySQL Server is running, the "
-            "credentials are correct, and blood_bridge_schema.sql was executed."
+            f"Could not connect to {database_backend}. Check the database service, "
+            "credentials, and that the matching schema script was executed."
         ) from error
 
     required_tables = {
@@ -465,8 +484,8 @@ def database_startup_check():
     missing_tables = required_tables - existing_tables
     if missing_tables:
         raise RuntimeError(
-            "MySQL is connected, but the schema is incomplete. Run "
-            "database/blood_bridge_schema.sql in MySQL Workbench. Missing: "
+            "The database is connected, but the schema is incomplete. Run the "
+            "matching MySQL or Supabase PostgreSQL schema script. Missing: "
             + ", ".join(sorted(missing_tables))
         )
     BloodRequestDonor.__table__.create(db.engine, checkfirst=True)
@@ -480,27 +499,42 @@ def database_startup_check():
     }
     if not reraise_columns["requester_user_id"]["nullable"]:
         with db.engine.begin() as connection:
-            connection.execute(
-                text(
-                    "ALTER TABLE blood_request_reraises "
-                    "MODIFY COLUMN requester_user_id BIGINT NULL"
+            if database_backend == "postgresql":
+                connection.execute(
+                    text(
+                        "ALTER TABLE blood_request_reraises "
+                        "ALTER COLUMN requester_user_id DROP NOT NULL"
+                    )
                 )
-            )
+            else:
+                connection.execute(
+                    text(
+                        "ALTER TABLE blood_request_reraises "
+                        "MODIFY COLUMN requester_user_id BIGINT NULL"
+                    )
+                )
     with db.engine.begin() as connection:
+        insert_accepted_donors_sql = (
+            "INSERT INTO blood_request_donors "
+            "(request_id, donor_id, accepted_at) "
+            "SELECT request_id, accepted_donor_id, COALESCE(accepted_at, created_at) "
+            "FROM blood_requests WHERE accepted_donor_id IS NOT NULL "
+            "ON CONFLICT (request_id, donor_id) DO NOTHING"
+            if database_backend == "postgresql"
+            else "INSERT IGNORE INTO blood_request_donors "
+            "(request_id, donor_id, accepted_at) "
+            "SELECT request_id, accepted_donor_id, COALESCE(accepted_at, created_at) "
+            "FROM blood_requests WHERE accepted_donor_id IS NOT NULL"
+        )
         connection.execute(
-            text(
-                "INSERT IGNORE INTO blood_request_donors "
-                "(request_id, donor_id, accepted_at) "
-                "SELECT request_id, accepted_donor_id, COALESCE(accepted_at, created_at) "
-                "FROM blood_requests WHERE accepted_donor_id IS NOT NULL"
-            )
+            text(insert_accepted_donors_sql)
         )
     ensure_missing_columns(
         "blood_request_donors",
         {
             "response_status": "VARCHAR(24) NOT NULL DEFAULT 'accepted'",
-            "notified_at": "DATETIME NULL",
-            "acceptance_email_sent_at": "DATETIME NULL",
+            "notified_at": f"{datetime_type} NULL",
+            "acceptance_email_sent_at": f"{datetime_type} NULL",
         },
     )
     ensure_missing_columns(
@@ -523,9 +557,20 @@ def database_startup_check():
     }
     if not request_columns["requester_id"]["nullable"]:
         with db.engine.begin() as connection:
-            connection.execute(
-                text("ALTER TABLE blood_requests MODIFY COLUMN requester_id BIGINT NULL")
-            )
+            if database_backend == "postgresql":
+                connection.execute(
+                    text(
+                        "ALTER TABLE blood_requests "
+                        "ALTER COLUMN requester_id DROP NOT NULL"
+                    )
+                )
+            else:
+                connection.execute(
+                    text(
+                        "ALTER TABLE blood_requests "
+                        "MODIFY COLUMN requester_id BIGINT NULL"
+                    )
+                )
     public_id_index = any(
         index.get("unique")
         and index.get("column_names") == ["public_id"]
@@ -550,8 +595,10 @@ def database_startup_check():
             "identity_document_path": "VARCHAR(255) NULL",
             "medical_certificate_path": "VARCHAR(255) NULL",
             "donor_consent_version": "VARCHAR(32) NULL",
-            "donor_consent_at": "DATETIME NULL",
-            "application_submitted_at": "DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP",
+            "donor_consent_at": f"{datetime_type} NULL",
+            "application_submitted_at": (
+                f"{datetime_type} NOT NULL DEFAULT CURRENT_TIMESTAMP"
+            ),
         },
     )
     ensure_missing_columns(
@@ -579,8 +626,8 @@ def database_startup_check():
     missing_columns = verification_columns - donor_columns
     if missing_columns:
         raise RuntimeError(
-            "MySQL is connected, but donor verification columns are missing. Run "
-            "database/blood_bridge_schema.sql. Missing: "
+            "The database is connected, but donor verification columns are missing. "
+            "Run the matching schema script. Missing: "
             + ", ".join(sorted(missing_columns))
         )
     user_columns = {
@@ -589,15 +636,15 @@ def database_startup_check():
     missing_user_columns = {"gender", "address"} - user_columns
     if missing_user_columns:
         raise RuntimeError(
-            "MySQL is connected, but donor/requester registration columns are missing. "
-            "Run database/blood_bridge_schema.sql. Missing: "
+            "The database is connected, but donor/requester registration columns are "
+            "missing. Run the matching schema script. Missing: "
             + ", ".join(sorted(missing_user_columns))
         )
 
 
 @app.cli.command("create-admin")
 def create_admin():
-    """Create an admin account directly in MySQL without public admin signup."""
+    """Create an admin account directly in the configured database."""
     with app.app_context():
         database_startup_check()
         name = click.prompt("Administrator name").strip()
@@ -627,8 +674,8 @@ def create_admin():
             db.session.commit()
         except SQLAlchemyError as error:
             db.session.rollback()
-            app.logger.exception("Failed to create admin account in MySQL")
-            raise click.ClickException("Could not save admin account to MySQL.") from error
+            app.logger.exception("Failed to create admin account in the database")
+            raise click.ClickException("Could not save admin account to the database.") from error
 
         click.echo(f"Admin account created for {email}.")
 
@@ -667,9 +714,9 @@ def create_medical_officer():
             db.session.commit()
         except SQLAlchemyError as error:
             db.session.rollback()
-            app.logger.exception("Failed to create medical officer account in MySQL")
+            app.logger.exception("Failed to create medical officer account in the database")
             raise click.ClickException(
-                "Could not save medical officer account to MySQL."
+                "Could not save medical officer account to the database."
             ) from error
 
         click.echo(f"Medical officer account created for {email}.")
@@ -751,10 +798,20 @@ def consume_public_request_quota(client_address, now=None):
         )
         connection.execute(
             text(
-                "INSERT INTO public_request_rate_limits "
-                "(client_key, window_start, request_count) "
-                "VALUES (:client_key, :window_start, 1) "
-                "ON DUPLICATE KEY UPDATE request_count = request_count + 1"
+                (
+                    "INSERT INTO public_request_rate_limits "
+                    "(client_key, window_start, request_count) "
+                    "VALUES (:client_key, :window_start, 1) "
+                    "ON CONFLICT (client_key, window_start) DO UPDATE "
+                    "SET request_count = "
+                    "public_request_rate_limits.request_count + 1"
+                    if database_backend == "postgresql"
+                    else "INSERT INTO public_request_rate_limits "
+                    "(client_key, window_start, request_count) "
+                    "VALUES (:client_key, :window_start, 1) "
+                    "ON DUPLICATE KEY UPDATE "
+                    "request_count = request_count + 1"
+                )
             ),
             {"client_key": client_key, "window_start": window_start},
         )
@@ -1577,7 +1634,7 @@ INELIGIBLE_MESSAGE = (
 
 @app.get("/api/health")
 def health():
-    return jsonify(status="ok", database="mysql")
+    return jsonify(status="ok", database=database_backend)
 
 
 @app.post("/api/auth/register")
@@ -1748,8 +1805,8 @@ def register_donor():
     except SQLAlchemyError:
         db.session.rollback()
         discard_private_files(created_paths)
-        app.logger.exception("Failed to save donor registration to MySQL")
-        return jsonify(message="Could not save donor registration to MySQL."), 500
+        app.logger.exception("Failed to save donor registration to the database")
+        return jsonify(message="Could not save donor registration to the database."), 500
     return jsonify(
         message="Donor application submitted for verification.",
         user=serialize_user(user),
@@ -2378,8 +2435,8 @@ def create_blood_request():
         db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
-        app.logger.exception("Failed to save blood request to MySQL")
-        return jsonify(message="Could not save blood request to MySQL."), 500
+        app.logger.exception("Failed to save blood request to the database")
+        return jsonify(message="Could not save blood request to the database."), 500
     if bank_matches:
         email_notifications = {
             "status": "not_needed_blood_bank_stock",
@@ -3732,8 +3789,8 @@ def add_blood_bank():
         db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
-        app.logger.exception("Failed to save blood bank to MySQL")
-        return jsonify(message="Could not save blood bank to MySQL."), 500
+        app.logger.exception("Failed to save blood bank to the database")
+        return jsonify(message="Could not save blood bank to the database."), 500
     return jsonify(
         message="Blood bank created successfully.",
         bank={"id": bank.blood_bank_id, "name": bank.blood_bank_name, "email": bank.email},
@@ -3782,8 +3839,8 @@ def update_blood_bank_stock(stock_id):
         db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
-        app.logger.exception("Failed to update blood bank stock in MySQL")
-        return jsonify(message="Could not update blood bank stock in MySQL."), 500
+        app.logger.exception("Failed to update blood bank stock in the database")
+        return jsonify(message="Could not update blood bank stock in the database."), 500
     return jsonify(message="Blood bank stock updated.", bank=serialize_bank_stock(stock))
 
 

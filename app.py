@@ -667,9 +667,9 @@ def database_startup_check():
             "verified": "BOOLEAN NOT NULL DEFAULT FALSE",
             "is_active": "BOOLEAN NOT NULL DEFAULT FALSE",
             "review_status": "VARCHAR(20) NOT NULL DEFAULT 'pending'",
-            "last_synced_at": "DATETIME NULL",
-            "created_at": "DATETIME NULL",
-            "updated_at": "DATETIME NULL",
+            "last_synced_at": f"{datetime_type} NULL",
+            "created_at": f"{datetime_type} NULL",
+            "updated_at": f"{datetime_type} NULL",
         },
     )
     ensure_missing_columns(
@@ -696,21 +696,28 @@ def database_startup_check():
         "hospital_sync_state",
         {
             "status": "VARCHAR(20) NOT NULL DEFAULT 'never'",
-            "last_attempt_at": "DATETIME NULL",
-            "last_synced_at": "DATETIME NULL",
+            "last_attempt_at": f"{datetime_type} NULL",
+            "last_synced_at": f"{datetime_type} NULL",
             "last_error": "TEXT NULL",
-            "total_discovered": "INT NOT NULL DEFAULT 0",
-            "new_hospitals": "INT NOT NULL DEFAULT 0",
-            "updated_records": "INT NOT NULL DEFAULT 0",
-            "duplicates_skipped": "INT NOT NULL DEFAULT 0",
+            "total_discovered": "INTEGER NOT NULL DEFAULT 0",
+            "new_hospitals": "INTEGER NOT NULL DEFAULT 0",
+            "updated_records": "INTEGER NOT NULL DEFAULT 0",
+            "duplicates_skipped": "INTEGER NOT NULL DEFAULT 0",
         },
     )
     with db.engine.begin() as connection:
         connection.execute(
             text(
-                "INSERT IGNORE INTO hospital_sync_state "
-                "(city, status, total_discovered, new_hospitals, updated_records, "
-                "duplicates_skipped) VALUES (:city, 'never', 0, 0, 0, 0)"
+                (
+                    "INSERT INTO hospital_sync_state "
+                    "(city, status, total_discovered, new_hospitals, updated_records, "
+                    "duplicates_skipped) VALUES (:city, 'never', 0, 0, 0, 0) "
+                    "ON CONFLICT (city) DO NOTHING"
+                    if database_backend == "postgresql"
+                    else "INSERT IGNORE INTO hospital_sync_state "
+                    "(city, status, total_discovered, new_hospitals, updated_records, "
+                    "duplicates_skipped) VALUES (:city, 'never', 0, 0, 0, 0)"
+                )
             ),
             {"city": MANGALURU_DIRECTORY_CITY},
         )
@@ -816,7 +823,7 @@ def database_startup_check():
             "date_of_birth": "DATE NULL",
             "verification_status": "VARCHAR(20) NOT NULL DEFAULT 'pending'",
             "verification_remarks": "TEXT NULL",
-            "health_questionnaire": "JSON NULL",
+            "health_questionnaire": "JSONB NULL" if database_backend == "postgresql" else "JSON NULL",
             "identity_document_type": "VARCHAR(32) NULL",
             "identity_document_path": "VARCHAR(255) NULL",
             "medical_certificate_path": "VARCHAR(255) NULL",

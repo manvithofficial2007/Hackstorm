@@ -89,6 +89,48 @@ CREATE TABLE IF NOT EXISTS requester_details (
     CONSTRAINT fk_requester_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS hospitals (
+    hospital_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    hospital_name VARCHAR(255) NOT NULL,
+    district VARCHAR(100) NOT NULL,
+    state VARCHAR(100),
+    city VARCHAR(100),
+    locality VARCHAR(150),
+    street VARCHAR(255),
+    address TEXT,
+    phone VARCHAR(30),
+    pincode VARCHAR(10),
+    website VARCHAR(255),
+    latitude DECIMAL(10,7),
+    longitude DECIMAL(10,7),
+    osm_id BIGINT,
+    osm_type VARCHAR(20),
+    source VARCHAR(50) NOT NULL DEFAULT 'manual',
+    verified BOOLEAN NOT NULL DEFAULT FALSE,
+    is_active BOOLEAN NOT NULL DEFAULT FALSE,
+    review_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    last_synced_at TIMESTAMP,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_hospitals_osm_element UNIQUE (osm_type, osm_id)
+);
+
+CREATE TABLE IF NOT EXISTS hospital_sync_state (
+    city VARCHAR(100) PRIMARY KEY,
+    status VARCHAR(20) NOT NULL DEFAULT 'never',
+    last_attempt_at TIMESTAMP,
+    last_synced_at TIMESTAMP,
+    last_error TEXT,
+    total_discovered INTEGER NOT NULL DEFAULT 0,
+    new_hospitals INTEGER NOT NULL DEFAULT 0,
+    updated_records INTEGER NOT NULL DEFAULT 0,
+    duplicates_skipped INTEGER NOT NULL DEFAULT 0
+);
+
+INSERT INTO hospital_sync_state (city, status)
+VALUES ('Mangaluru', 'never')
+ON CONFLICT (city) DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS blood_requests (
     request_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     requester_id BIGINT,
@@ -99,6 +141,7 @@ CREATE TABLE IF NOT EXISTS blood_requests (
     blood_group VARCHAR(10) NOT NULL,
     required_units INTEGER NOT NULL,
     required_by DATE,
+    hospital_id BIGINT,
     hospital_name VARCHAR(200) NOT NULL,
     hospital_address VARCHAR(255),
     city VARCHAR(100) NOT NULL,
@@ -117,9 +160,20 @@ CREATE TABLE IF NOT EXISTS blood_requests (
     CONSTRAINT uq_blood_requests_public_id UNIQUE (public_id),
     CONSTRAINT fk_request_requester FOREIGN KEY (requester_id) REFERENCES requester_details(requester_id) ON DELETE CASCADE,
     CONSTRAINT fk_request_donor FOREIGN KEY (accepted_donor_id) REFERENCES donor_details(donor_id) ON DELETE SET NULL,
+    CONSTRAINT fk_request_hospital FOREIGN KEY (hospital_id) REFERENCES hospitals(hospital_id) ON DELETE SET NULL,
     CONSTRAINT chk_req_units CHECK (required_units > 0),
     CONSTRAINT chk_req_age CHECK (patient_age > 0)
 );
+
+ALTER TABLE blood_requests
+ADD COLUMN IF NOT EXISTS hospital_id BIGINT;
+
+DO $$ BEGIN
+    ALTER TABLE blood_requests
+    ADD CONSTRAINT fk_request_hospital
+    FOREIGN KEY (hospital_id) REFERENCES hospitals(hospital_id) ON DELETE SET NULL;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 
 CREATE TABLE IF NOT EXISTS blood_request_donors (
     request_id BIGINT NOT NULL,
@@ -241,12 +295,18 @@ CREATE TABLE IF NOT EXISTS device_tokens (
 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
 CREATE INDEX IF NOT EXISTS idx_users_city ON users(city);
 CREATE INDEX IF NOT EXISTS idx_users_pincode ON users(pincode);
+CREATE INDEX IF NOT EXISTS idx_hospitals_district ON hospitals(district);
+CREATE INDEX IF NOT EXISTS idx_hospitals_city_name ON hospitals(city, hospital_name);
+CREATE INDEX IF NOT EXISTS idx_hospitals_name ON hospitals(hospital_name);
+CREATE INDEX IF NOT EXISTS idx_hospitals_locality ON hospitals(locality);
+CREATE INDEX IF NOT EXISTS idx_hospitals_osm_id ON hospitals(osm_id);
 CREATE INDEX IF NOT EXISTS idx_donor_blood_group ON donor_details(blood_group);
 CREATE INDEX IF NOT EXISTS idx_donor_available ON donor_details(availability_status);
 CREATE INDEX IF NOT EXISTS idx_blood_requests_status ON blood_requests(request_status);
 CREATE INDEX IF NOT EXISTS idx_blood_requests_city ON blood_requests(city);
 CREATE INDEX IF NOT EXISTS idx_blood_requests_group ON blood_requests(blood_group);
 CREATE INDEX IF NOT EXISTS idx_blood_requests_pincode ON blood_requests(pincode);
+CREATE INDEX IF NOT EXISTS idx_blood_requests_hospital ON blood_requests(hospital_id);
 CREATE INDEX IF NOT EXISTS idx_blood_requests_requester ON blood_requests(requester_id);
 CREATE INDEX IF NOT EXISTS idx_blood_requests_donor ON blood_requests(accepted_donor_id);
 CREATE INDEX IF NOT EXISTS idx_blood_request_donors_donor ON blood_request_donors(donor_id);
@@ -280,6 +340,11 @@ FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 DROP TRIGGER IF EXISTS set_donor_details_updated_at ON donor_details;
 CREATE TRIGGER set_donor_details_updated_at
 BEFORE UPDATE ON donor_details
+FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+DROP TRIGGER IF EXISTS set_hospitals_updated_at ON hospitals;
+CREATE TRIGGER set_hospitals_updated_at
+BEFORE UPDATE ON hospitals
 FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 DROP TRIGGER IF EXISTS set_blood_requests_updated_at ON blood_requests;

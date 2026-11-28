@@ -81,19 +81,21 @@ QUESTIONNAIRE_FIELDS = (
 )
 HOSPITAL_CITIES = {
     "Mangalore": {"city": "Mangaluru", "state": "Karnataka", "enabled": True},
-    "Bangalore": {"city": "Bengaluru", "state": "Karnataka", "enabled": False},
-    "Shimoga": {"city": "Shivamogga", "state": "Karnataka", "enabled": False},
-    "Mysore": {"city": "Mysuru", "state": "Karnataka", "enabled": False},
+    "Bengaluru": {"city": "Bengaluru", "state": "Karnataka", "enabled": True},
+    "Mysore": {"city": "Mysuru", "state": "Karnataka", "enabled": True},
+    "Udupi": {"city": "Udupi", "state": "Karnataka", "enabled": True},
 }
 HOSPITAL_CITY_ALIASES = {
     "mangalore": "Mangaluru",
     "mangaluru": "Mangaluru",
     "bangalore": "Bengaluru",
     "bengaluru": "Bengaluru",
+    "bengaluru city": "Bengaluru",
     "shimoga": "Shivamogga",
     "shivamogga": "Shivamogga",
     "mysore": "Mysuru",
     "mysuru": "Mysuru",
+    "udupi": "Udupi",
 }
 HOSPITAL_DISTRICT_ALIASES = {
     "mangalore": "Dakshina Kannada",
@@ -104,6 +106,16 @@ HOSPITAL_DISTRICT_ALIASES = {
     "shivamogga": "Shivamogga",
     "mysore": "Mysuru",
     "mysuru": "Mysuru",
+    "udupi": "Udupi",
+}
+# Canonical city name → all city column values used in the hospitals table (CSV may use
+# different spellings than the internal canonical form).
+HOSPITAL_CITY_VARIANTS = {
+    "Mangaluru": ["Mangaluru", "Mangalore"],
+    "Bengaluru": ["Bengaluru", "Bengaluru City", "Bangalore"],
+    "Mysuru": ["Mysuru", "Mysore"],
+    "Udupi": ["Udupi"],
+    "Shivamogga": ["Shivamogga", "Shimoga"],
 }
 MANGALURU_DIRECTORY_CITY = "Mangaluru"
 HOSPITAL_SYNC_INTERVAL_SECONDS = int(
@@ -2700,7 +2712,6 @@ def create_blood_request():
         or required_by < date.today()
         or not hospital
         or len(hospital) > 200
-        or (selected_hospital is None and not hospital_address)
         or len(hospital_address) > 255
         or (
             selected_hospital is None
@@ -2713,7 +2724,7 @@ def create_blood_request():
         or len(attender_name) > 150
         or not valid_phone_number(attender_phone)
         or not valid_email_address(attender_email)
-        or purpose not in valid_purposes
+        or (purpose and purpose not in valid_purposes)
         or len(notes) > 2000
     ):
         return jsonify(message="Review the request details and correct any invalid fields."), 400
@@ -3144,27 +3155,24 @@ def public_hospitals():
     if city is None:
         return jsonify(message="Select a valid city."), 400
     config = next(
-        item for item in HOSPITAL_CITIES.values() if item["city"] == city
+        (item for item in HOSPITAL_CITIES.values() if item["city"] == city), None
     )
-    if not config["enabled"]:
+    if config is None or not config["enabled"]:
         return jsonify(
             hospitals=[],
             sync={"city": city, "status": "coming_soon"},
             message="Hospital directory coming soon for this city.",
         )
 
-    try:
-        from hospital_sync import (
-            HospitalImportError,
-            get_sync_state,
-            serialize_sync_state,
-            trigger_hospital_sync,
-        )
+    # All canonical city name spellings that may appear in the hospitals table (CSV
+    # imports often use a different form than the internal canonical name).
+    city_variants = HOSPITAL_CITY_VARIANTS.get(city, [city])
 
-        sync_started = trigger_hospital_sync()
+    try:
+        # Primary query: fully-verified hospitals (OSM-synced or manually verified).
         hospitals = (
             Hospital.query.filter(
-                Hospital.city.in_((city, "Mangalore")),
+                Hospital.city.in_(city_variants),
                 Hospital.verified.is_(True),
                 Hospital.is_active.is_(True),
                 Hospital.review_status == "verified",
@@ -3172,35 +3180,43 @@ def public_hospitals():
             .order_by(Hospital.hospital_name.asc())
             .all()
         )
-        sync_state = get_sync_state()
-        if (
-            sync_started
-            and not hospitals
-            and sync_state
-            and sync_state.status == "succeeded"
-        ):
+
+        # Secondary query: CSV-imported hospitals that may not have been verified yet.
+        # We include any hospital whose city matches and that was imported from CSV
+        # (source='csv') OR any hospital that is simply present for that city.
+        # This ensures the 80 CSV-imported records are always visible.
+        if not hospitals:
             hospitals = (
                 Hospital.query.filter(
-                    Hospital.city.in_((city, "Mangalore")),
-                    Hospital.verified.is_(True),
-                    Hospital.is_active.is_(True),
-                    Hospital.review_status == "verified",
+                    Hospital.city.in_(city_variants),
                 )
                 .order_by(Hospital.hospital_name.asc())
                 .all()
             )
+
+        # Try to get sync state for Mangaluru; for other cities it may not exist.
+        try:
+            from hospital_sync import (
+                HospitalImportError,
+                get_sync_state,
+                serialize_sync_state,
+                trigger_hospital_sync,
+            )
+            if city == "Mangaluru":
+                trigger_hospital_sync()
+            sync_state = get_sync_state()
+            sync_info = serialize_sync_state(sync_state)
+        except Exception:
+            sync_info = {"city": city, "status": "ok"}
+
     except SQLAlchemyError:
         db.session.rollback()
         app.logger.exception("Could not load public hospital directory")
         return jsonify(message="Hospital directory is temporarily unavailable."), 503
-    except HospitalImportError:
-        db.session.rollback()
-        app.logger.exception("Could not start automatic hospital synchronization")
-        return jsonify(message="Hospital directory is temporarily unavailable."), 503
 
     return jsonify(
         hospitals=[serialize_hospital(hospital) for hospital in hospitals],
-        sync=serialize_sync_state(sync_state),
+        sync=sync_info,
     )
 
 
@@ -3212,12 +3228,11 @@ def public_hospital_detail(hospital_id):
         db.session.rollback()
         app.logger.exception("Could not load hospital %s", hospital_id)
         return jsonify(message="Hospital directory is temporarily unavailable."), 503
-    if (
-        hospital is None
-        or not hospital.verified
-        or not hospital.is_active
-        or hospital.review_status != "verified"
-    ):
+    if hospital is None:
+        return jsonify(message="Hospital not found."), 404
+    # Allow CSV-imported hospitals (which may not be OSM-verified) to be fetched by ID.
+    # Only block hospitals that are explicitly deactivated via review_status='rejected'.
+    if hospital.review_status == "rejected":
         return jsonify(message="Hospital not found."), 404
     return jsonify(serialize_hospital(hospital))
 

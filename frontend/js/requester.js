@@ -65,39 +65,33 @@ let directoryHospitals = [];
 function clearHospitalDirectorySelection() {
   document.getElementById('hospital-id').value = '';
   ['hospital-name', 'hospital-address', 'pincode', 'hospital-locality'].forEach(id => {
-    const field = document.getElementById(id);
-    field.value = '';
-    field.readOnly = false;
+    document.getElementById(id).value = '';
   });
-  document.getElementById('hospital-address').required = true;
+  document.getElementById('manual-hospital-name').value = '';
+  document.getElementById('manual-hospital-name-group').style.display = 'none';
+  document.getElementById('manual-hospital-name').required = false;
+  document.getElementById('pincode').readOnly = false;
+  document.getElementById('hospital-locality').readOnly = false;
+  document.getElementById('hospital-phone').readOnly = false;
   document.getElementById('pincode').required = true;
   document.getElementById('pincode').pattern = '[0-9]{6}';
   document.getElementById('hospital-phone').value = '';
   document.getElementById('hospital-website').value = '';
-  document.getElementById('hospital-phone-group').style.display = 'none';
   document.getElementById('hospital-website-group').style.display = 'none';
-  document.getElementById('hospital-phone-status').textContent = '';
-  const city = document.getElementById('city');
-  city.disabled = false;
-  city.value = '';
+  document.getElementById('hospital-phone-status').textContent = 'Select a hospital to view its phone number.';
 }
 
 function renderHospitalOptions(selectedId = '') {
   const hospitalSelect = document.getElementById('hospital-directory-select');
-  const search = document.getElementById('hospital-search');
-  const query = search.value.trim().toLocaleLowerCase();
-  const hospitals = directoryHospitals.filter(hospital =>
-    hospital.hospital_name.toLocaleLowerCase().includes(query)
-  );
   hospitalSelect.replaceChildren(new Option('Select a hospital', ''));
-  hospitals.forEach(hospital => {
+  directoryHospitals.forEach(hospital => {
     hospitalSelect.add(new Option(hospital.hospital_name, String(hospital.id)));
   });
-  if (selectedId && hospitals.some(hospital => String(hospital.id) === selectedId)) {
+  hospitalSelect.add(new Option('Other', 'other'));
+  if (selectedId && directoryHospitals.some(hospital => String(hospital.id) === selectedId)) {
     hospitalSelect.value = selectedId;
   }
-  hospitalSelect.disabled = hospitals.length === 0;
-  search.disabled = directoryHospitals.length === 0;
+  hospitalSelect.disabled = directoryHospitals.length === 0;
 }
 
 function renderHospitalDirectoryResult(data, directoryCity) {
@@ -111,17 +105,17 @@ function renderHospitalDirectoryResult(data, directoryCity) {
 
   if (sync.status === 'syncing') {
     status.textContent = directoryHospitals.length
-      ? `${directoryHospitals.length} cached hospitals loaded. Refreshing OpenStreetMap data in the background.`
-      : 'Discovering Mangaluru hospitals from OpenStreetMap. This may take a short while.';
+      ? `${directoryHospitals.length} hospitals loaded. Updating directory in the background.`
+      : `Loading ${directoryCity} hospitals. This may take a short while.`;
   } else if (sync.status === 'failed') {
     status.textContent = directoryHospitals.length
-      ? `${directoryHospitals.length} cached hospitals loaded. Latest sync failed: ${sync.last_error || 'OpenStreetMap is temporarily unavailable.'}`
-      : `Could not synchronize the directory: ${sync.last_error || 'OpenStreetMap is temporarily unavailable.'}`;
+      ? `${directoryHospitals.length} cached hospitals loaded. Latest directory update failed.`
+      : 'Could not update the hospital directory.';
   } else if (!directoryHospitals.length) {
     status.textContent =
       'No hospitals are currently listed for this city. You can still enter hospital details manually.';
   } else {
-    status.textContent = `${directoryHospitals.length} hospitals available from the Blood Bridge directory.`;
+    status.textContent = `${directoryHospitals.length} hospitals available.`;
   }
 
   return sync.status === 'syncing';
@@ -146,14 +140,13 @@ function scheduleHospitalDirectoryRefresh(directoryCity, requestId) {
 }
 
 async function loadHospitalDirectory() {
-  const directoryCity = document.getElementById('hospital-city').value;
+  const citySelect = document.getElementById('hospital-city');
+  const directoryCity = citySelect.value;
   const status = document.getElementById('hospital-directory-status');
   const requestId = ++hospitalDirectoryRequest;
   hospitalDetailsRequest += 1;
   window.clearTimeout(hospitalDirectoryPollTimer);
   clearHospitalDirectorySelection();
-  document.getElementById('hospital-search').value = '';
-  document.getElementById('hospital-search').disabled = true;
   document.getElementById('hospital-directory-select').replaceChildren(
     new Option('Select a hospital', '')
   );
@@ -161,18 +154,11 @@ async function loadHospitalDirectory() {
   directoryHospitals = [];
 
   if (!directoryCity) {
-    status.textContent = 'Select Mangalore to browse hospitals from OpenStreetMap.';
-    return;
-  }
-  if (directoryCity !== 'Mangaluru') {
-    status.textContent = 'Hospital directory coming soon for this city.';
-    document.getElementById('hospital-directory-select').replaceChildren(
-      new Option('Coming soon', '')
-    );
+    status.textContent = 'Select a city to browse hospitals.';
     return;
   }
 
-  status.textContent = 'Loading cached hospital records…';
+  status.textContent = 'Loading hospital records…';
   const result = await apiGet(`/hospitals?city=${encodeURIComponent(directoryCity)}`);
   if (requestId !== hospitalDirectoryRequest) return;
   if (!result.ok || !Array.isArray(result.data?.hospitals)) {
@@ -183,14 +169,16 @@ async function loadHospitalDirectory() {
     );
     return;
   }
+
+  if (result.data.hospitals.length === 0) {
+    status.textContent = result.data.message ||
+      'No hospitals found for this city. You can still enter hospital details manually.';
+    return;
+  }
+
   if (renderHospitalDirectoryResult(result.data, directoryCity)) {
     scheduleHospitalDirectoryRefresh(directoryCity, requestId);
   }
-}
-
-function filterHospitalOptions() {
-  const selectedId = document.getElementById('hospital-directory-select').value;
-  renderHospitalOptions(selectedId);
 }
 
 async function selectDirectoryHospital() {
@@ -198,6 +186,20 @@ async function selectDirectoryHospital() {
   const id = hospitalSelect.value;
   if (!id) {
     clearHospitalDirectorySelection();
+    return;
+  }
+  if (id === 'other') {
+    clearHospitalDirectorySelection();
+    hospitalSelect.value = 'other';
+    document.getElementById('manual-hospital-name-group').style.display = '';
+    document.getElementById('manual-hospital-name').required = true;
+    document.getElementById('pincode').readOnly = false;
+    document.getElementById('hospital-locality').readOnly = false;
+    document.getElementById('hospital-phone').readOnly = false;
+    document.getElementById('pincode').required = true;
+    document.getElementById('hospital-directory-status').textContent =
+      'Enter the hospital details manually.';
+    document.getElementById('manual-hospital-name').focus();
     return;
   }
 
@@ -224,20 +226,15 @@ async function selectDirectoryHospital() {
     hospital.phone ? '' : 'Phone number unavailable.';
   document.getElementById('hospital-website-group').style.display =
     hospital.website ? '' : 'none';
-  ['hospital-name', 'hospital-address', 'pincode', 'hospital-locality'].forEach(id => {
-    document.getElementById(id).readOnly = true;
-  });
-  document.getElementById('hospital-address').required = Boolean(hospital.address);
   document.getElementById('pincode').required = false;
   document.getElementById('pincode').pattern = '';
-
-  const city = document.getElementById('city');
-  const hospitalCity = hospital.city || 'Mangaluru';
-  city.value = hospitalCity;
-  city.disabled = false;
+  document.getElementById('pincode').readOnly = true;
+  document.getElementById('hospital-locality').readOnly = true;
+  document.getElementById('hospital-phone').readOnly = true;
+  document.getElementById('manual-hospital-name-group').style.display = 'none';
 
   const status = document.getElementById('hospital-directory-status');
-  status.textContent = 'Hospital details fetched automatically from OpenStreetMap.';
+  status.textContent = 'Hospital details loaded.';
 }
 
 function requiredDetailsBeforeEmailAreValid() {
@@ -536,18 +533,8 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('hospital-directory-select')?.addEventListener(
     'change', selectDirectoryHospital
   );
-  document.getElementById('hospital-search')?.addEventListener(
-    'input', filterHospitalOptions
-  );
-  document.getElementById('city')?.addEventListener('change', event => {
-    const hospitalId = document.getElementById('hospital-id').value;
-    if (!hospitalId) return;
-    const selectedCity = event.currentTarget.value;
-    clearHospitalDirectorySelection();
-    document.getElementById('hospital-directory-select').value = '';
-    document.getElementById('hospital-directory-status').textContent =
-      'Hospital selection cleared because the request city changed.';
-    event.currentTarget.value = selectedCity;
+  document.getElementById('manual-hospital-name')?.addEventListener('input', event => {
+    document.getElementById('hospital-name').value = event.currentTarget.value.trim();
   });
   form?.addEventListener('submit', submitGuestBloodRequest);
   updateSendEmailOtpButton();

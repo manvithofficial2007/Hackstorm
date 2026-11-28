@@ -457,7 +457,7 @@ function renderHospitalSyncStatus(sync) {
     button.disabled = sync.status === 'syncing';
     button.textContent = sync.status === 'syncing'
       ? 'Synchronizing…'
-      : 'Sync Hospitals from OpenStreetMap';
+      : 'Sync Hospitals';
   }
 }
 
@@ -605,7 +605,7 @@ async function syncHospitals() {
     showToast(result.data?.message || 'Could not start hospital synchronization.', 'error');
     if (button) {
       button.disabled = false;
-      button.textContent = 'Sync Hospitals from OpenStreetMap';
+      button.textContent = 'Sync Hospitals';
     }
     return;
   }
@@ -623,7 +623,7 @@ async function pollHospitalSyncStatus() {
     const button = document.getElementById('sync-hospitals-btn');
     if (button) {
       button.disabled = false;
-      button.textContent = 'Sync Hospitals from OpenStreetMap';
+      button.textContent = 'Sync Hospitals';
     }
     return;
   }

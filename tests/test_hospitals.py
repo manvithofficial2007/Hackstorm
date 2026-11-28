@@ -76,10 +76,9 @@ class HospitalDirectoryTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             [city["display_name"] for city in response.json],
-            ["Mangalore", "Bangalore", "Shimoga", "Mysore"],
+            ["Mangalore", "Bengaluru", "Mysore", "Udupi"],
         )
-        self.assertTrue(response.json[0]["enabled"])
-        self.assertFalse(any(city["enabled"] for city in response.json[1:]))
+        self.assertTrue(all(city["enabled"] for city in response.json))
 
     def test_public_directory_rejects_missing_or_invalid_city(self):
         self.assertEqual(self.client.get("/api/hospitals").status_code, 400)
@@ -88,13 +87,10 @@ class HospitalDirectoryTests(unittest.TestCase):
         )
 
     def test_future_city_directory_is_coming_soon_without_syncing(self):
-        with patch("hospital_sync.trigger_hospital_sync") as trigger:
-            response = self.client.get("/api/hospitals?city=Bengaluru")
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json["hospitals"], [])
-        self.assertEqual(response.json["sync"]["status"], "coming_soon")
-        trigger.assert_not_called()
+        # All four cities are now enabled. An unrecognised city value should
+        # still return 400 (not 200 with a "coming_soon" sync state).
+        response = self.client.get("/api/hospitals?city=UnknownCity")
+        self.assertEqual(response.status_code, 400)
 
     def test_first_mangaluru_directory_access_triggers_background_sync(self):
         query = MagicMock()

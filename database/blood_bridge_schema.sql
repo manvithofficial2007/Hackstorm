@@ -60,6 +60,54 @@ CREATE TABLE IF NOT EXISTS requester_details (
     CONSTRAINT fk_requester_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS hospitals (
+    hospital_id BIGINT NOT NULL AUTO_INCREMENT,
+    hospital_name VARCHAR(255) NOT NULL,
+    district VARCHAR(100) NOT NULL,
+    state VARCHAR(100) NULL,
+    city VARCHAR(100) NULL,
+    locality VARCHAR(150) NULL,
+    street VARCHAR(255) NULL,
+    address TEXT NULL,
+    phone VARCHAR(30) NULL,
+    pincode VARCHAR(10) NULL,
+    website VARCHAR(255) NULL,
+    latitude DECIMAL(10,7) NULL,
+    longitude DECIMAL(10,7) NULL,
+    osm_id BIGINT NULL,
+    osm_type VARCHAR(20) NULL,
+    source VARCHAR(50) NOT NULL DEFAULT 'manual',
+    verified BOOLEAN NOT NULL DEFAULT FALSE,
+    is_active BOOLEAN NOT NULL DEFAULT FALSE,
+    review_status VARCHAR(20) NOT NULL DEFAULT 'pending',
+    last_synced_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (hospital_id),
+    UNIQUE KEY uq_hospitals_osm_element (osm_type, osm_id),
+    KEY idx_hospitals_district (district),
+    KEY idx_hospitals_city_name (city, hospital_name),
+    KEY idx_hospitals_name (hospital_name),
+    KEY idx_hospitals_locality (locality),
+    KEY idx_hospitals_osm_id (osm_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS hospital_sync_state (
+    city VARCHAR(100) NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'never',
+    last_attempt_at DATETIME NULL,
+    last_synced_at DATETIME NULL,
+    last_error TEXT NULL,
+    total_discovered INT NOT NULL DEFAULT 0,
+    new_hospitals INT NOT NULL DEFAULT 0,
+    updated_records INT NOT NULL DEFAULT 0,
+    duplicates_skipped INT NOT NULL DEFAULT 0,
+    PRIMARY KEY (city)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT IGNORE INTO hospital_sync_state (city, status)
+VALUES ('Mangaluru', 'never');
+
 CREATE TABLE IF NOT EXISTS blood_requests (
     request_id BIGINT NOT NULL AUTO_INCREMENT,
     requester_id BIGINT NULL,
@@ -70,6 +118,7 @@ CREATE TABLE IF NOT EXISTS blood_requests (
     blood_group VARCHAR(10) NOT NULL,
     required_units INT NOT NULL,
     required_by DATE DEFAULT NULL,
+    hospital_id BIGINT NULL,
     hospital_name VARCHAR(200) NOT NULL,
     hospital_address VARCHAR(255) DEFAULT NULL,
     city VARCHAR(100) NOT NULL,
@@ -91,6 +140,7 @@ CREATE TABLE IF NOT EXISTS blood_requests (
     KEY idx_blood_requests_city (city),
     KEY idx_blood_requests_group (blood_group),
     KEY idx_blood_requests_pincode (pincode),
+    KEY ix_blood_requests_hospital_id (hospital_id),
     KEY idx_blood_requests_requester (requester_id),
     KEY idx_blood_requests_donor (accepted_donor_id),
     CONSTRAINT fk_request_requester FOREIGN KEY (requester_id) REFERENCES requester_details(requester_id) ON DELETE CASCADE,
@@ -189,6 +239,9 @@ ALTER TABLE blood_requests
 
 ALTER TABLE blood_requests
     ADD COLUMN IF NOT EXISTS required_by DATE NULL;
+
+ALTER TABLE blood_requests
+    ADD COLUMN IF NOT EXISTS hospital_id BIGINT NULL;
 
 ALTER TABLE blood_requests
     ADD COLUMN IF NOT EXISTS hospital_address VARCHAR(255) NULL;

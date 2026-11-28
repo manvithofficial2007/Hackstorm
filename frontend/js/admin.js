@@ -24,7 +24,9 @@ let _adminDonors   = [];
 let _adminRequesters = [];
 let _adminRequests = [];
 let _adminBanks    = [];
+let _adminHospitals = [];
 let _editingBankId = null;
+let _editingHospitalId = null;
 
 // ── Tab navigation ─────────────────────────────────────────
 function switchTab(tabId) {
@@ -43,6 +45,7 @@ function switchTab(tabId) {
   if (tabId === 'requesters') loadRequestersTab();
   if (tabId === 'requests')   loadRequestsTab();
   if (tabId === 'bloodbanks') loadBanksTab();
+  if (tabId === 'hospitals')  loadHospitalsTab();
 }
 
 // Wire up sidebar links
@@ -65,6 +68,10 @@ async function loadOverviewData() {
     setText('adm-stat-requests',   s.total_requests);
     setText('adm-stat-pending',    s.pending_requests);
     setText('adm-stat-banks',      s.blood_banks);
+    setText('adm-stat-hospitals', s.total_hospitals);
+    setText('adm-stat-hospitals-verified', s.verified_hospitals);
+    setText('adm-stat-hospitals-pending', s.pending_hospitals);
+    setText('adm-stat-hospitals-inactive', s.inactive_hospitals);
   }
 
   const reqsResult = await apiGetAllRequests();
@@ -384,6 +391,248 @@ function renderBanksTable(banks) {
         </td>
       </tr>
   `).join('');
+}
+
+// ── Hospital directory tab ─────────────────────────────────
+let _hospitalSyncPollTimer = null;
+
+async function loadHospitalsTab() {
+  const loading = document.getElementById('hospitals-loading');
+  const container = document.getElementById('hospitals-container');
+  if (loading) loading.style.display = 'block';
+  const [hospitalResult, statsResult, syncResult] = await Promise.all([
+    apiGet('/admin/hospitals'),
+    apiGetAdminStats(),
+    apiGet('/admin/hospitals/sync'),
+  ]);
+  if (loading) loading.style.display = 'none';
+  if (container) container.style.display = 'block';
+
+  if (!hospitalResult.ok || !Array.isArray(hospitalResult.data)) {
+    showToast(hospitalResult.data?.message || 'Failed to load hospitals.', 'error');
+    return;
+  }
+  _adminHospitals = hospitalResult.data;
+  renderHospitalsTable();
+
+  const mangaluruCount = _adminHospitals.filter(hospital =>
+    ['Mangaluru', 'Mangalore'].includes(hospital.city) ||
+    hospital.district === 'Dakshina Kannada'
+  ).length;
+  setText('adm-stat-hospitals', statsResult.ok
+    ? statsResult.data.total_hospitals
+    : _adminHospitals.length);
+  setText('adm-stat-mangalore-hospitals', mangaluruCount);
+  if (syncResult.ok) {
+    renderHospitalSyncStatus(syncResult.data);
+    window.clearTimeout(_hospitalSyncPollTimer);
+    if (syncResult.data.status === 'syncing') {
+      _hospitalSyncPollTimer = window.setTimeout(pollHospitalSyncStatus, 2500);
+    }
+  } else {
+    setText('adm-hospitals-sync-status', 'Unavailable');
+    setText('hospital-sync-message',
+      syncResult.data?.message || 'Could not load synchronization status.');
+  }
+}
+
+function renderHospitalSyncStatus(sync) {
+  const status = sync.status || 'never';
+  const lastSynced = sync.last_synced_at
+    ? new Date(sync.last_synced_at + (sync.last_synced_at.endsWith('Z') ? '' : 'Z'))
+        .toLocaleString()
+    : 'Never';
+  setText('adm-hospitals-sync-status', status[0].toUpperCase() + status.slice(1));
+  setText('adm-hospitals-last-sync', lastSynced);
+  setText('adm-hospitals-new-count', sync.new_hospitals ?? 0);
+  setText('adm-hospitals-updated-count', sync.updated_records ?? 0);
+  setText('adm-hospitals-duplicates-count', sync.duplicates_skipped ?? 0);
+  setText('hospital-sync-message', sync.last_error
+    ? `Last synchronization error: ${sync.last_error}`
+    : sync.status === 'syncing'
+      ? 'Synchronization is running in the background; cached hospitals remain available.'
+      : '');
+  const button = document.getElementById('sync-hospitals-btn');
+  if (button) {
+    button.disabled = sync.status === 'syncing';
+    button.textContent = sync.status === 'syncing'
+      ? 'Synchronizing…'
+      : 'Sync Hospitals from OpenStreetMap';
+  }
+}
+
+function renderHospitalsTable() {
+  const tbody = document.getElementById('hospitals-tbody');
+  if (!tbody) return;
+  const query = document.getElementById('hospital-search')?.value.trim().toLowerCase() || '';
+  const city = document.getElementById('hospital-filter-city')?.value || '';
+  const records = _adminHospitals.filter(hospital =>
+    (!city || hospital.city === city) &&
+    (!query || `${hospital.hospital_name} ${hospital.address || ''} ${hospital.locality || ''}`
+      .toLowerCase().includes(query))
+  );
+  if (!records.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--color-text-muted);">No hospitals match this filter.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = records.map(hospital => {
+    const active = hospital.is_active
+      ? '<span class="badge badge-accepted">Active</span>'
+      : '<span class="badge badge-cancelled">Inactive</span>';
+    const synced = hospital.last_synced_at
+      ? new Date(hospital.last_synced_at + (hospital.last_synced_at.endsWith('Z') ? '' : 'Z'))
+          .toLocaleDateString()
+      : '—';
+    const reviewButtons = hospital.verified
+      ? `<button class="btn btn-ghost btn-sm" onclick="updateHospitalStatus(${Number(hospital.id)}, 'reject')">Reject</button>`
+      : `<button class="btn btn-ghost btn-sm" onclick="updateHospitalStatus(${Number(hospital.id)}, 'verify')">Verify</button>`;
+    return `
+      <tr>
+        <td><strong>${escHtml(hospital.hospital_name)}</strong><br/><span style="font-size:12px;color:var(--color-text-muted);">${escHtml(hospital.address || hospital.locality || 'Address not provided')}</span></td>
+        <td>${escHtml(hospital.city || '—')}</td>
+        <td>${escHtml(hospital.phone || '—')}<br/><span style="font-size:12px;">${escHtml(hospital.pincode || '')}</span></td>
+        <td>${escHtml(hospital.source || 'Unspecified')}</td>
+        <td>${escHtml(synced)}</td>
+        <td>${active}</td>
+        <td><div class="table-actions">
+          <button class="btn btn-ghost btn-sm" onclick="openHospitalModal(${Number(hospital.id)})">Edit</button>
+          ${reviewButtons}
+          <button class="btn btn-ghost btn-sm" ${!hospital.is_active && !hospital.verified ? 'disabled' : ''} onclick="updateHospitalStatus(${Number(hospital.id)}, '${hospital.is_active ? 'deactivate' : 'activate'}')">${hospital.is_active ? 'Deactivate' : 'Activate'}</button>
+        </div></td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function openHospitalModal(id = null) {
+  const hospital = id === null
+    ? null
+    : _adminHospitals.find(record => Number(record.id) === Number(id));
+  if (id !== null && !hospital) {
+    showToast('Hospital record not found. Refresh the list and try again.', 'error');
+    return;
+  }
+  _editingHospitalId = hospital ? Number(hospital.id) : null;
+  if (!hospital) {
+    showToast('Only synchronized hospital records can be edited.', 'error');
+    return;
+  }
+  document.getElementById('hospital-modal-title').textContent = 'Edit Hospital';
+  document.getElementById('directory-hospital-name').value = hospital?.hospital_name || '';
+  document.getElementById('directory-hospital-district').value = hospital?.district || '';
+  document.getElementById('directory-hospital-state').value = hospital?.state || '';
+  document.getElementById('directory-hospital-city').value = hospital?.city || '';
+  document.getElementById('directory-hospital-locality').value = hospital?.locality || '';
+  document.getElementById('directory-hospital-street').value = hospital?.street || '';
+  document.getElementById('directory-hospital-address').value = hospital?.address || '';
+  document.getElementById('directory-hospital-phone').value = hospital?.phone || '';
+  document.getElementById('directory-hospital-pincode').value = hospital?.pincode || '';
+  document.getElementById('directory-hospital-website').value = hospital?.website || '';
+  document.getElementById('directory-hospital-latitude').value = hospital?.latitude ?? '';
+  document.getElementById('directory-hospital-longitude').value = hospital?.longitude ?? '';
+  document.getElementById('save-hospital-btn').textContent = 'Save Changes';
+  document.getElementById('hospital-modal').classList.add('open');
+}
+
+function closeHospitalModal() {
+  document.getElementById('hospital-modal').classList.remove('open');
+  _editingHospitalId = null;
+}
+
+async function saveHospitalRecord() {
+  if (!_editingHospitalId) {
+    showToast('Only synchronized hospital records can be edited.', 'error');
+    return;
+  }
+  const nameInput = document.getElementById('directory-hospital-name');
+  const districtInput = document.getElementById('directory-hospital-district');
+  if (!nameInput.value.trim() || !districtInput.value) {
+    (nameInput.value.trim() ? districtInput : nameInput).reportValidity();
+    return;
+  }
+  const value = id => document.getElementById(id).value.trim();
+  const payload = {
+    hospital_name: value('directory-hospital-name'),
+    district: value('directory-hospital-district'),
+    state: value('directory-hospital-state'),
+    city: value('directory-hospital-city'),
+    locality: value('directory-hospital-locality'),
+    street: value('directory-hospital-street'),
+    address: value('directory-hospital-address'),
+    phone: value('directory-hospital-phone'),
+    pincode: value('directory-hospital-pincode'),
+    website: value('directory-hospital-website'),
+    latitude: value('directory-hospital-latitude'),
+    longitude: value('directory-hospital-longitude'),
+  };
+  const button = document.getElementById('save-hospital-btn');
+  const restore = setButtonLoading(button, 'Saving…');
+  const result = await apiPatch(`/admin/hospitals/${_editingHospitalId}`, payload);
+  restore();
+  if (!result.ok) {
+    showToast(result.data?.message || 'Could not save hospital.', 'error');
+    return;
+  }
+  closeHospitalModal();
+  showToast(result.data?.message || 'Hospital record saved.', 'success');
+  await loadHospitalsTab();
+}
+
+async function updateHospitalStatus(id, action) {
+  if (action === 'reject' && !window.confirm('Reject this hospital record? It will remain hidden from requesters.')) {
+    return;
+  }
+  if (action === 'deactivate' && !window.confirm('Deactivate this hospital? It will be hidden from requesters.')) {
+    return;
+  }
+  const result = await apiPatch(`/admin/hospitals/${Number(id)}`, { action });
+  if (!result.ok) {
+    showToast(result.data?.message || 'Could not update hospital status.', 'error');
+    return;
+  }
+  showToast(result.data?.message || 'Hospital status updated.', 'success');
+  await loadHospitalsTab();
+}
+
+async function syncHospitals() {
+  const button = document.getElementById('sync-hospitals-btn');
+  if (button) {
+    button.disabled = true;
+    button.textContent = 'Starting synchronization…';
+  }
+  const result = await apiPost('/admin/hospitals/sync', {});
+  if (!result.ok) {
+    showToast(result.data?.message || 'Could not start hospital synchronization.', 'error');
+    if (button) {
+      button.disabled = false;
+      button.textContent = 'Sync Hospitals from OpenStreetMap';
+    }
+    return;
+  }
+  showToast(result.data?.message || 'Hospital synchronization started.', 'success');
+  renderHospitalSyncStatus(result.data.sync || {});
+  window.clearTimeout(_hospitalSyncPollTimer);
+  pollHospitalSyncStatus();
+}
+
+async function pollHospitalSyncStatus() {
+  const result = await apiGet('/admin/hospitals/sync');
+  if (!result.ok) {
+    setText('hospital-sync-message',
+      result.data?.message || 'Could not refresh synchronization status.');
+    const button = document.getElementById('sync-hospitals-btn');
+    if (button) {
+      button.disabled = false;
+      button.textContent = 'Sync Hospitals from OpenStreetMap';
+    }
+    return;
+  }
+  renderHospitalSyncStatus(result.data);
+  if (result.data.status === 'syncing') {
+    _hospitalSyncPollTimer = window.setTimeout(pollHospitalSyncStatus, 2500);
+  } else {
+    await loadHospitalsTab();
+  }
 }
 
 // ── Add / Edit blood bank modal ────────────────────────────

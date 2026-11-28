@@ -105,6 +105,10 @@
         <span class="link-icon"><i data-lucide="hospital"></i></span>
         <span class="link-text">Blood Banks</span>
       </a>
+      <a class="sidebar-link" href="#" data-tab="hospitals">
+        <span class="link-icon"><i data-lucide="building-2"></i></span>
+        <span class="link-text">Hospitals</span>
+      </a>
 
       <div class="sidebar-divider"></div>
       <a class="sidebar-link" href="#" onclick="logout('index.html');return false;">
@@ -268,6 +272,79 @@
       </div>
     </div>
 
+    <!-- ═══ TAB: HOSPITALS ═══ -->
+    <div class="tab-panel" id="tab-hospitals">
+      <div class="dash-topbar">
+        <div>
+          <h1 class="dash-title">Hospital Directory</h1>
+          <p class="dash-subtitle">Hospitals are synchronized automatically from OpenStreetMap. Use sync to refresh Mangaluru data.</p>
+        </div>
+        <button class="btn btn-primary" id="sync-hospitals-btn" onclick="syncHospitals()">Sync Hospitals from OpenStreetMap</button>
+      </div>
+
+      <div class="stat-cards">
+        <div class="stat-card info">
+          <div class="stat-card-label">Total Hospitals Discovered</div>
+          <div class="stat-card-value" id="adm-stat-hospitals">—</div>
+        </div>
+        <div class="stat-card success">
+          <div class="stat-card-label">Mangaluru Hospitals</div>
+          <div class="stat-card-value" id="adm-stat-mangalore-hospitals">—</div>
+        </div>
+        <div class="stat-card warning">
+          <div class="stat-card-label">Last Sync Status</div>
+          <div class="stat-card-value" id="adm-hospitals-sync-status">—</div>
+        </div>
+        <div class="stat-card primary">
+          <div class="stat-card-label">Last Synchronized</div>
+          <div class="stat-card-value" id="adm-hospitals-last-sync">Never</div>
+        </div>
+        <div class="stat-card success">
+          <div class="stat-card-label">New Hospitals</div>
+          <div class="stat-card-value" id="adm-hospitals-new-count">0</div>
+        </div>
+        <div class="stat-card info">
+          <div class="stat-card-label">Updated Records</div>
+          <div class="stat-card-value" id="adm-hospitals-updated-count">0</div>
+        </div>
+        <div class="stat-card warning">
+          <div class="stat-card-label">Duplicates Skipped</div>
+          <div class="stat-card-value" id="adm-hospitals-duplicates-count">0</div>
+        </div>
+      </div>
+      <p id="hospital-sync-message" class="dash-subtitle" style="margin:0 0 20px;" role="status"></p>
+
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">Hospital Records</span>
+          <div class="form-grid" style="max-width:560px; flex:1;">
+            <input class="form-control" id="hospital-search" type="search" placeholder="Search by hospital name" oninput="renderHospitalsTable()" />
+            <select class="form-control" id="hospital-filter-city" onchange="renderHospitalsTable()">
+              <option value="">All cities</option>
+              <option value="Mangaluru">Mangalore</option>
+              <option value="Bengaluru">Bangalore</option>
+              <option value="Shivamogga">Shimoga</option>
+              <option value="Mysuru">Mysore</option>
+            </select>
+          </div>
+        </div>
+        <div id="hospitals-loading" style="text-align:center; padding:40px;">
+          <div class="spinner spinner-dark" style="margin:0 auto;"></div>
+        </div>
+        <div class="panel-body no-pad" id="hospitals-container" style="display:none;">
+          <div class="table-wrap">
+            <table aria-label="Hospital directory records">
+              <thead>
+                <tr><th>Name / Address</th><th>City</th><th>Contact</th><th>Source</th><th>Last Synced</th><th>Status</th><th>Actions</th></tr>
+              </thead>
+              <tbody id="hospitals-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <p class="text-muted" style="font-size:12px;">OpenStreetMap data is © OpenStreetMap contributors and available under the Open Database License (ODbL). Imported records remain hidden until verified and activated.</p>
+    </div>
+
     <!-- ═══ TAB: BLOOD BANKS ═══ -->
     <div class="tab-panel" id="tab-bloodbanks">
       <div class="dash-topbar">
@@ -299,6 +376,78 @@
     </div>
 
   </main>
+</div>
+
+<!-- EDIT HOSPITAL MODAL -->
+<div class="modal-overlay" id="hospital-modal" role="dialog" aria-modal="true" aria-labelledby="hospital-modal-title">
+  <div class="modal" style="max-width:680px; max-height:90vh; overflow-y:auto;">
+    <div class="modal-header">
+      <h2 class="modal-title" id="hospital-modal-title">Edit Hospital</h2>
+      <button class="modal-close" onclick="closeHospitalModal()" aria-label="Close"><i data-lucide="x"></i></button>
+    </div>
+    <div class="modal-body" style="padding-bottom:0;">
+      <div class="form-grid">
+        <div class="form-group span-2">
+          <label for="directory-hospital-name">Hospital name <span class="required">*</span></label>
+          <input class="form-control" id="directory-hospital-name" maxlength="255" required />
+        </div>
+        <div class="form-group">
+          <label for="directory-hospital-district">District <span class="required">*</span></label>
+          <select class="form-control" id="directory-hospital-district" required>
+            <option value="">Select district</option>
+            <option value="Dakshina Kannada">Dakshina Kannada</option>
+            <option value="Bengaluru Urban">Bengaluru Urban</option>
+            <option value="Shivamogga">Shivamogga</option>
+            <option value="Mysuru">Mysuru</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="directory-hospital-city">City</label>
+          <input class="form-control" id="directory-hospital-city" maxlength="100" />
+        </div>
+        <div class="form-group">
+          <label for="directory-hospital-state">State</label>
+          <input class="form-control" id="directory-hospital-state" maxlength="100" />
+        </div>
+        <div class="form-group">
+          <label for="directory-hospital-locality">Locality</label>
+          <input class="form-control" id="directory-hospital-locality" maxlength="150" />
+        </div>
+        <div class="form-group span-2">
+          <label for="directory-hospital-street">Street</label>
+          <input class="form-control" id="directory-hospital-street" maxlength="255" />
+        </div>
+        <div class="form-group">
+          <label for="directory-hospital-pincode">PIN code</label>
+          <input class="form-control" id="directory-hospital-pincode" maxlength="10" />
+        </div>
+        <div class="form-group span-2">
+          <label for="directory-hospital-address">Address</label>
+          <textarea class="form-control" id="directory-hospital-address" maxlength="4000" rows="2"></textarea>
+        </div>
+        <div class="form-group">
+          <label for="directory-hospital-phone">Phone</label>
+          <input class="form-control" id="directory-hospital-phone" maxlength="30" />
+        </div>
+        <div class="form-group">
+          <label for="directory-hospital-website">Website</label>
+          <input class="form-control" id="directory-hospital-website" type="url" maxlength="255" />
+        </div>
+        <div class="form-group">
+          <label for="directory-hospital-latitude">Latitude</label>
+          <input class="form-control" id="directory-hospital-latitude" type="number" min="-90" max="90" step="any" />
+        </div>
+        <div class="form-group">
+          <label for="directory-hospital-longitude">Longitude</label>
+          <input class="form-control" id="directory-hospital-longitude" type="number" min="-180" max="180" step="any" />
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-primary" id="save-hospital-btn" onclick="saveHospitalRecord()">Save Changes</button>
+      <button class="btn btn-ghost" onclick="closeHospitalModal()">Cancel</button>
+    </div>
+  </div>
 </div>
 
 <!-- BLOOD REQUEST DETAILS MODAL -->

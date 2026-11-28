@@ -7,10 +7,11 @@ import re
 import secrets
 import smtplib
 import ssl
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.utils import formataddr, parseaddr
 from functools import wraps
@@ -27,6 +28,9 @@ from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash, generate_password_hash
+
+if __name__ == "__main__":
+    sys.modules.setdefault("app", sys.modules[__name__])
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
@@ -75,6 +79,41 @@ QUESTIONNAIRE_FIELDS = (
     "major_surgery",
     "bleeding_disorder",
 )
+HOSPITAL_CITIES = {
+    "Mangalore": {"city": "Mangaluru", "state": "Karnataka", "enabled": True},
+    "Bangalore": {"city": "Bengaluru", "state": "Karnataka", "enabled": False},
+    "Shimoga": {"city": "Shivamogga", "state": "Karnataka", "enabled": False},
+    "Mysore": {"city": "Mysuru", "state": "Karnataka", "enabled": False},
+}
+HOSPITAL_CITY_ALIASES = {
+    "mangalore": "Mangaluru",
+    "mangaluru": "Mangaluru",
+    "bangalore": "Bengaluru",
+    "bengaluru": "Bengaluru",
+    "shimoga": "Shivamogga",
+    "shivamogga": "Shivamogga",
+    "mysore": "Mysuru",
+    "mysuru": "Mysuru",
+}
+HOSPITAL_DISTRICT_ALIASES = {
+    "mangalore": "Dakshina Kannada",
+    "dakshina kannada": "Dakshina Kannada",
+    "bangalore": "Bengaluru Urban",
+    "bengaluru urban": "Bengaluru Urban",
+    "shimoga": "Shivamogga",
+    "shivamogga": "Shivamogga",
+    "mysore": "Mysuru",
+    "mysuru": "Mysuru",
+}
+MANGALURU_DIRECTORY_CITY = "Mangaluru"
+HOSPITAL_SYNC_INTERVAL_SECONDS = int(
+    os.getenv("HOSPITAL_SYNC_INTERVAL_SECONDS", str(7 * 24 * 60 * 60))
+)
+HOSPITAL_SYNC_RETRY_SECONDS = int(
+    os.getenv("HOSPITAL_SYNC_RETRY_SECONDS", str(15 * 60))
+)
+if HOSPITAL_SYNC_INTERVAL_SECONDS < 1 or HOSPITAL_SYNC_RETRY_SECONDS < 1:
+    raise RuntimeError("Hospital synchronization intervals must be positive.")
 
 
 def database_url():
@@ -118,6 +157,10 @@ def database_url():
         database=os.getenv("MYSQL_DATABASE", "blood_bridge"),
         query={"charset": "utf8mb4"},
     ).render_as_string(hide_password=False)
+
+
+def utc_now_naive():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 database_uri = database_url()
@@ -245,6 +288,68 @@ class RequesterDetails(db.Model):
     user = db.relationship("User", back_populates="requester")
 
 
+class Hospital(db.Model):
+    __tablename__ = "hospitals"
+
+    hospital_id = db.Column(BigInteger, primary_key=True, autoincrement=True)
+    hospital_name = db.Column(db.String(255), nullable=False)
+    district = db.Column(db.String(100), nullable=False)
+    state = db.Column(db.String(100))
+    city = db.Column(db.String(100))
+    locality = db.Column(db.String(150))
+    street = db.Column(db.String(255))
+    address = db.Column(db.Text)
+    phone = db.Column(db.String(30))
+    pincode = db.Column(db.String(10))
+    website = db.Column(db.String(255))
+    latitude = db.Column(db.Numeric(10, 7))
+    longitude = db.Column(db.Numeric(10, 7))
+    osm_id = db.Column(BigInteger)
+    osm_type = db.Column(db.String(20))
+    source = db.Column(db.String(50), nullable=False, default="manual")
+    verified = db.Column(db.Boolean, nullable=False, default=False)
+    is_active = db.Column(db.Boolean, nullable=False, default=False)
+    review_status = db.Column(db.String(20), nullable=False, default="pending")
+    last_synced_at = db.Column(db.DateTime)
+    created_at = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
+    updated_at = db.Column(
+        db.DateTime, nullable=False, default=utc_now_naive, onupdate=utc_now_naive
+    )
+
+    __table_args__ = (
+        db.UniqueConstraint("osm_type", "osm_id", name="uq_hospitals_osm_element"),
+        db.Index("idx_hospitals_district", "district"),
+        db.Index("idx_hospitals_city_name", "city", "hospital_name"),
+        db.Index("idx_hospitals_name", "hospital_name"),
+        db.Index("idx_hospitals_locality", "locality"),
+        db.Index("idx_hospitals_osm_id", "osm_id"),
+    )
+
+
+class HospitalSyncState(db.Model):
+    __tablename__ = "hospital_sync_state"
+
+    city = db.Column(db.String(100), primary_key=True)
+    status = db.Column(
+        db.String(20), nullable=False, default="never", server_default=text("'never'")
+    )
+    last_attempt_at = db.Column(db.DateTime)
+    last_synced_at = db.Column(db.DateTime)
+    last_error = db.Column(db.Text)
+    total_discovered = db.Column(
+        db.Integer, nullable=False, default=0, server_default=text("0")
+    )
+    new_hospitals = db.Column(
+        db.Integer, nullable=False, default=0, server_default=text("0")
+    )
+    updated_records = db.Column(
+        db.Integer, nullable=False, default=0, server_default=text("0")
+    )
+    duplicates_skipped = db.Column(
+        db.Integer, nullable=False, default=0, server_default=text("0")
+    )
+
+
 class BloodRequest(db.Model):
     __tablename__ = "blood_requests"
 
@@ -261,6 +366,7 @@ class BloodRequest(db.Model):
     blood_group = db.Column(db.String(10), nullable=False)
     required_units = db.Column(db.Integer, nullable=False)
     required_by = db.Column(db.Date)
+    hospital_id = db.Column(BigInteger, index=True)
     hospital_name = db.Column(db.String(200), nullable=False)
     hospital_address = db.Column(db.String(255))
     city = db.Column(db.String(100), nullable=False)
@@ -476,6 +582,25 @@ def ensure_missing_columns(table_name, column_definitions):
         existing_columns.add(column_name)
 
 
+def ensure_database_index(table_name, index_name, column_names, unique=False):
+    indexes = inspect(db.engine).get_indexes(table_name)
+    if any(
+        index.get("column_names") == column_names
+        and (not unique or index.get("unique"))
+        for index in indexes
+    ):
+        return
+    unique_sql = "UNIQUE " if unique else ""
+    columns_sql = ", ".join(column_names)
+    with db.engine.begin() as connection:
+        connection.execute(
+            text(
+                f"CREATE {unique_sql}INDEX {index_name} "
+                f"ON {table_name} ({columns_sql})"
+            )
+        )
+
+
 def database_startup_check():
     """Fail startup unless the configured database and project tables are usable."""
     datetime_type = "TIMESTAMP" if database_backend == "postgresql" else "DATETIME"
@@ -506,6 +631,88 @@ def database_startup_check():
             "The database is connected, but the schema is incomplete. Run the "
             "matching MySQL or Supabase PostgreSQL schema script. Missing: "
             + ", ".join(sorted(missing_tables))
+        )
+    if "hospitals" in existing_tables:
+        hospital_columns = {
+            column["name"] for column in inspect(db.engine).get_columns("hospitals")
+        }
+        primary_key = inspect(db.engine).get_pk_constraint("hospitals").get(
+            "constrained_columns"
+        ) or []
+        if "hospital_id" not in hospital_columns or primary_key != ["hospital_id"]:
+            raise RuntimeError(
+                "The existing hospitals table does not use hospital_id as its "
+                "primary key. Review its schema and migrate it manually before "
+                "starting Blood Bridge."
+            )
+    Hospital.__table__.create(db.engine, checkfirst=True)
+    ensure_missing_columns(
+        "hospitals",
+        {
+            "hospital_name": "VARCHAR(255) NULL",
+            "district": "VARCHAR(100) NULL",
+            "state": "VARCHAR(100) NULL",
+            "city": "VARCHAR(100) NULL",
+            "locality": "VARCHAR(150) NULL",
+            "street": "VARCHAR(255) NULL",
+            "address": "TEXT NULL",
+            "phone": "VARCHAR(30) NULL",
+            "pincode": "VARCHAR(10) NULL",
+            "website": "VARCHAR(255) NULL",
+            "latitude": "DECIMAL(10,7) NULL",
+            "longitude": "DECIMAL(10,7) NULL",
+            "osm_id": "BIGINT NULL",
+            "osm_type": "VARCHAR(20) NULL",
+            "source": "VARCHAR(50) NULL",
+            "verified": "BOOLEAN NOT NULL DEFAULT FALSE",
+            "is_active": "BOOLEAN NOT NULL DEFAULT FALSE",
+            "review_status": "VARCHAR(20) NOT NULL DEFAULT 'pending'",
+            "last_synced_at": "DATETIME NULL",
+            "created_at": "DATETIME NULL",
+            "updated_at": "DATETIME NULL",
+        },
+    )
+    ensure_missing_columns(
+        "blood_requests",
+        {"hospital_id": "BIGINT NULL"},
+    )
+    ensure_database_index(
+        "hospitals", "uq_hospitals_osm_element", ["osm_type", "osm_id"], unique=True
+    )
+    ensure_database_index("hospitals", "idx_hospitals_district", ["district"])
+    ensure_database_index(
+        "hospitals", "idx_hospitals_city_name", ["city", "hospital_name"]
+    )
+    ensure_database_index("hospitals", "idx_hospitals_name", ["hospital_name"])
+    ensure_database_index("hospitals", "idx_hospitals_locality", ["locality"])
+    ensure_database_index("hospitals", "idx_hospitals_osm_id", ["osm_id"])
+    ensure_database_index(
+        "blood_requests",
+        "ix_blood_requests_hospital_id",
+        ["hospital_id"],
+    )
+    HospitalSyncState.__table__.create(db.engine, checkfirst=True)
+    ensure_missing_columns(
+        "hospital_sync_state",
+        {
+            "status": "VARCHAR(20) NOT NULL DEFAULT 'never'",
+            "last_attempt_at": "DATETIME NULL",
+            "last_synced_at": "DATETIME NULL",
+            "last_error": "TEXT NULL",
+            "total_discovered": "INT NOT NULL DEFAULT 0",
+            "new_hospitals": "INT NOT NULL DEFAULT 0",
+            "updated_records": "INT NOT NULL DEFAULT 0",
+            "duplicates_skipped": "INT NOT NULL DEFAULT 0",
+        },
+    )
+    with db.engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT IGNORE INTO hospital_sync_state "
+                "(city, status, total_discovered, new_hospitals, updated_records, "
+                "duplicates_skipped) VALUES (:city, 'never', 0, 0, 0, 0)"
+            ),
+            {"city": MANGALURU_DIRECTORY_CITY},
         )
     BloodRequestDonor.__table__.create(db.engine, checkfirst=True)
     BloodRequestReraise.__table__.create(db.engine, checkfirst=True)
@@ -1125,6 +1332,7 @@ def serialize_request(record, viewer_role=None, viewer_user_id=None):
 
     payload = {
         "id": record.request_id,
+        "hospital_id": getattr(record, "hospital_id", None),
         "blood_group": record.blood_group,
         "units": record.required_units,
         "matched_units": sum(
@@ -2420,6 +2628,39 @@ def create_blood_request():
     hospital_address = str(data.get("hospital_address") or "").strip()
     city = str(data.get("city") or "").strip()
     pincode = str(data.get("pincode") or "").strip()
+    raw_hospital_id = data.get("hospital_id")
+    selected_hospital = None
+    if raw_hospital_id not in (None, ""):
+        try:
+            if isinstance(raw_hospital_id, bool) or not re.fullmatch(
+                r"\d+", str(raw_hospital_id).strip()
+            ):
+                raise ValueError
+            hospital_id = int(str(raw_hospital_id).strip())
+        except (TypeError, ValueError):
+            return jsonify(message="Select a valid hospital."), 400
+        if not 1 <= hospital_id <= 9223372036854775807:
+            return jsonify(message="Select a valid hospital."), 400
+        try:
+            selected_hospital = db.session.get(Hospital, hospital_id)
+        except SQLAlchemyError:
+            db.session.rollback()
+            app.logger.exception("Could not validate selected hospital")
+            return jsonify(message="Hospital validation is temporarily unavailable."), 503
+        if selected_hospital is None:
+            return jsonify(message="The selected hospital does not exist."), 400
+        request_city = canonical_directory_city(data.get("city"))
+        if (
+            not selected_hospital.verified
+            or not selected_hospital.is_active
+            or selected_hospital.review_status != "verified"
+            or request_city != canonical_directory_city(selected_hospital.city)
+        ):
+            return jsonify(message="Select an active hospital in the selected city."), 400
+        hospital = selected_hospital.hospital_name
+        hospital_address = selected_hospital.address or ""
+        pincode = selected_hospital.pincode or ""
+        city = selected_hospital.city or MANGALURU_DIRECTORY_CITY
     attender_name = str(data.get("attender_name") or "").strip()
     attender_phone = str(data.get("attender_phone") or "").strip()
     attender_email = normalized_email(data.get("attender_email"))
@@ -2452,9 +2693,13 @@ def create_blood_request():
         or required_by < date.today()
         or not hospital
         or len(hospital) > 200
-        or not hospital_address
+        or (selected_hospital is None and not hospital_address)
         or len(hospital_address) > 255
-        or not re.fullmatch(r"\d{6}", pincode)
+        or (
+            selected_hospital is None
+            and not re.fullmatch(r"\d{6}", pincode)
+        )
+        or len(pincode) > 20
         or not city
         or len(city) > 100
         or not attender_name
@@ -2487,6 +2732,7 @@ def create_blood_request():
         blood_group=blood_group,
         required_units=units,
         required_by=required_by,
+        hospital_id=selected_hospital.hospital_id if selected_hospital else None,
         hospital_name=hospital,
         hospital_address=hospital_address,
         city=city,
@@ -2822,6 +3068,151 @@ def get_tracked_blood_requests():
             for record in records
         ]
     )
+
+
+def normalized_hospital_text(value):
+    return " ".join(str(value or "").casefold().split())
+
+
+def canonical_directory_city(value):
+    return HOSPITAL_CITY_ALIASES.get(str(value or "").strip().casefold())
+
+
+def canonical_hospital_district(value):
+    return HOSPITAL_DISTRICT_ALIASES.get(str(value or "").strip().casefold())
+
+
+def serialize_hospital(hospital, include_admin_fields=False):
+    payload = {
+        "id": hospital.hospital_id,
+        "hospital_name": hospital.hospital_name,
+        "district": hospital.district,
+        "state": hospital.state,
+        "city": hospital.city,
+        "locality": hospital.locality,
+        "street": hospital.street,
+        "address": hospital.address,
+        "phone": hospital.phone,
+        "pincode": hospital.pincode,
+        "website": hospital.website,
+        "latitude": float(hospital.latitude) if hospital.latitude is not None else None,
+        "longitude": float(hospital.longitude) if hospital.longitude is not None else None,
+        "source": hospital.source,
+        "last_synced_at": hospital.last_synced_at.isoformat()
+        if hospital.last_synced_at
+        else None,
+    }
+    if include_admin_fields:
+        payload.update(
+            osm_id=hospital.osm_id,
+            osm_type=hospital.osm_type,
+            verified=hospital.verified,
+            is_active=hospital.is_active,
+            review_status=hospital.review_status,
+        )
+    return payload
+
+
+@app.get("/api/cities")
+def supported_hospital_cities():
+    return jsonify(
+        [
+            {
+                "display_name": display_name,
+                "city": config["city"],
+                "state": config["state"],
+                "enabled": config["enabled"],
+                "message": None
+                if config["enabled"]
+                else "Hospital directory coming soon for this city.",
+            }
+            for display_name, config in HOSPITAL_CITIES.items()
+        ]
+    )
+
+
+@app.get("/api/hospitals")
+def public_hospitals():
+    city = canonical_directory_city(request.args.get("city"))
+    if city is None:
+        return jsonify(message="Select a valid city."), 400
+    config = next(
+        item for item in HOSPITAL_CITIES.values() if item["city"] == city
+    )
+    if not config["enabled"]:
+        return jsonify(
+            hospitals=[],
+            sync={"city": city, "status": "coming_soon"},
+            message="Hospital directory coming soon for this city.",
+        )
+
+    try:
+        from hospital_sync import (
+            HospitalImportError,
+            get_sync_state,
+            serialize_sync_state,
+            trigger_hospital_sync,
+        )
+
+        sync_started = trigger_hospital_sync()
+        hospitals = (
+            Hospital.query.filter(
+                Hospital.city.in_((city, "Mangalore")),
+                Hospital.verified.is_(True),
+                Hospital.is_active.is_(True),
+                Hospital.review_status == "verified",
+            )
+            .order_by(Hospital.hospital_name.asc())
+            .all()
+        )
+        sync_state = get_sync_state()
+        if (
+            sync_started
+            and not hospitals
+            and sync_state
+            and sync_state.status == "succeeded"
+        ):
+            hospitals = (
+                Hospital.query.filter(
+                    Hospital.city.in_((city, "Mangalore")),
+                    Hospital.verified.is_(True),
+                    Hospital.is_active.is_(True),
+                    Hospital.review_status == "verified",
+                )
+                .order_by(Hospital.hospital_name.asc())
+                .all()
+            )
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Could not load public hospital directory")
+        return jsonify(message="Hospital directory is temporarily unavailable."), 503
+    except HospitalImportError:
+        db.session.rollback()
+        app.logger.exception("Could not start automatic hospital synchronization")
+        return jsonify(message="Hospital directory is temporarily unavailable."), 503
+
+    return jsonify(
+        hospitals=[serialize_hospital(hospital) for hospital in hospitals],
+        sync=serialize_sync_state(sync_state),
+    )
+
+
+@app.get("/api/hospitals/<int:hospital_id>")
+def public_hospital_detail(hospital_id):
+    try:
+        hospital = db.session.get(Hospital, hospital_id)
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Could not load hospital %s", hospital_id)
+        return jsonify(message="Hospital directory is temporarily unavailable."), 503
+    if (
+        hospital is None
+        or not hospital.verified
+        or not hospital.is_active
+        or hospital.review_status != "verified"
+    ):
+        return jsonify(message="Hospital not found."), 404
+    return jsonify(serialize_hospital(hospital))
 
 
 def tracked_blood_request(request_id, identity, lock=False):
@@ -3454,13 +3845,247 @@ def mark_donation_not_donated(request_id):
 @app.get("/api/admin/stats")
 @roles_required("admin")
 def admin_stats():
-    registered_banks = BloodBank.query.filter_by(status="active").count()
+    try:
+        registered_banks = BloodBank.query.filter_by(status="active").count()
+        hospital_counts = {
+            district: count
+            for district, count in db.session.query(
+                Hospital.district, db.func.count(Hospital.hospital_id)
+            )
+            .group_by(Hospital.district)
+            .all()
+        }
+        stats = {
+            "total_donors": DonorDetails.query.count(),
+            "total_requesters": RequesterDetails.query.count(),
+            "total_requests": BloodRequest.query.count(),
+            "pending_requests": BloodRequest.query.filter_by(
+                request_status="pending"
+            ).count(),
+            "blood_banks": registered_banks,
+            "total_hospitals": Hospital.query.count(),
+            "verified_hospitals": Hospital.query.filter_by(verified=True).count(),
+            "pending_hospitals": Hospital.query.filter_by(
+                review_status="pending"
+            ).count(),
+            "inactive_hospitals": Hospital.query.filter_by(is_active=False).count(),
+            "hospitals_by_district": hospital_counts,
+        }
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Could not load admin dashboard statistics")
+        return jsonify(message="Dashboard statistics are temporarily unavailable."), 503
     return jsonify(
-        total_donors=DonorDetails.query.count(),
-        total_requesters=RequesterDetails.query.count(),
-        total_requests=BloodRequest.query.count(),
-        pending_requests=BloodRequest.query.filter_by(request_status="pending").count(),
-        blood_banks=registered_banks,
+        **stats,
+    )
+
+
+def validated_hospital_fields(data, existing=None):
+    existing = existing or {}
+    name = str(data.get("hospital_name", existing.get("hospital_name", "")) or "").strip()
+    district_value = data.get("district", existing.get("district", ""))
+    district = canonical_hospital_district(district_value)
+    if not name or len(name) > 255:
+        return None, "Hospital name is required and must be 255 characters or fewer."
+    if district is None:
+        return None, "Select a valid hospital district."
+
+    fields = {"hospital_name": name, "district": district}
+    limits = {
+        "state": 100,
+        "city": 100,
+        "locality": 150,
+        "street": 255,
+        "address": 4000,
+        "phone": 30,
+        "pincode": 10,
+        "website": 255,
+    }
+    for field, limit in limits.items():
+        value = data.get(field, existing.get(field))
+        value = str(value or "").strip() or None
+        if value is not None and len(value) > limit:
+            return None, f"{field.replace('_', ' ').capitalize()} must be {limit} characters or fewer."
+        fields[field] = value
+    website = fields["website"]
+    if website:
+        try:
+            parsed_website = urllib.parse.urlsplit(website)
+        except ValueError:
+            return None, "Website must be a valid HTTP or HTTPS URL."
+        if parsed_website.scheme not in {"http", "https"} or not parsed_website.netloc:
+            return None, "Website must be a valid HTTP or HTTPS URL."
+
+    for field, limit in (("latitude", 90), ("longitude", 180)):
+        value = data.get(field, existing.get(field))
+        if value in (None, ""):
+            fields[field] = None
+            continue
+        if isinstance(value, bool):
+            return None, f"{field.capitalize()} must be a valid coordinate."
+        try:
+            coordinate = float(value)
+        except (TypeError, ValueError):
+            return None, f"{field.capitalize()} must be a valid coordinate."
+        if not -limit <= coordinate <= limit:
+            return None, f"{field.capitalize()} is outside the valid range."
+        fields[field] = coordinate
+    return fields, None
+
+
+@app.get("/api/admin/hospitals")
+@roles_required("admin")
+def admin_hospitals():
+    district_value = request.args.get("district", "").strip()
+    district = canonical_hospital_district(district_value) if district_value else None
+    if district_value and district is None:
+        return jsonify(message="Select a valid district."), 400
+    search = request.args.get("search", "").strip()
+    if len(search) > 100:
+        return jsonify(message="Search must be 100 characters or fewer."), 400
+    query = Hospital.query
+    if district:
+        query = query.filter(Hospital.district == district)
+    if search:
+        query = query.filter(Hospital.hospital_name.contains(search, autoescape=True))
+    try:
+        records = query.order_by(Hospital.hospital_name.asc()).all()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Could not load admin hospital directory")
+        return jsonify(message="Hospital directory is temporarily unavailable."), 503
+    return jsonify(
+        [serialize_hospital(hospital, include_admin_fields=True) for hospital in records]
+    )
+
+
+@app.get("/api/admin/hospitals/sync")
+@roles_required("admin")
+def admin_hospital_sync_status():
+    from hospital_sync import get_sync_state, serialize_sync_state
+
+    try:
+        return jsonify(serialize_sync_state(get_sync_state()))
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Could not load hospital synchronization status")
+        return jsonify(message="Hospital synchronization status is unavailable."), 503
+
+
+@app.post("/api/admin/hospitals/sync")
+@roles_required("admin")
+def start_admin_hospital_sync():
+    from hospital_sync import (
+        HospitalImportError,
+        get_sync_state,
+        serialize_sync_state,
+        trigger_hospital_sync,
+    )
+
+    try:
+        started = trigger_hospital_sync(force=True)
+        state = serialize_sync_state(get_sync_state())
+    except (HospitalImportError, SQLAlchemyError):
+        db.session.rollback()
+        app.logger.exception("Could not start requested hospital synchronization")
+        return jsonify(message="Could not start hospital synchronization."), 503
+    return jsonify(
+        message=(
+            "OpenStreetMap synchronization started."
+            if started
+            else "Hospital synchronization is already running."
+        ),
+        started=started,
+        sync=state,
+    ), 202
+
+
+@app.patch("/api/admin/hospitals/<int:hospital_id>")
+@roles_required("admin")
+def update_admin_hospital(hospital_id):
+    try:
+        record = db.session.get(Hospital, hospital_id)
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Could not load hospital %s for editing", hospital_id)
+        return jsonify(message="Hospital directory is temporarily unavailable."), 503
+    if record is None:
+        return jsonify(message="Hospital not found."), 404
+    data = json_body()
+    editable_fields = {
+        "hospital_name",
+        "district",
+        "state",
+        "city",
+        "locality",
+        "street",
+        "address",
+        "phone",
+        "pincode",
+        "website",
+        "latitude",
+        "longitude",
+    }
+    supplied_fields = editable_fields.intersection(data)
+    action = str(data.get("action") or "").strip().lower()
+    if action not in {"", "verify", "reject", "activate", "deactivate"}:
+        return jsonify(message="Choose a valid hospital action."), 400
+    if action == "activate" and (
+        not record.verified or record.review_status != "verified"
+    ):
+        return jsonify(message="Verify this hospital before activating it."), 409
+    if not action and not supplied_fields:
+        return jsonify(message="Provide hospital details or a review action."), 400
+
+    fields = {}
+    if supplied_fields:
+        current_values = {
+            field: getattr(record, field)
+            for field in editable_fields
+        }
+        fields, error = validated_hospital_fields(data, existing=current_values)
+        if error:
+            return jsonify(message=error), 400
+        try:
+            duplicates = Hospital.query.filter_by(district=fields["district"]).all()
+        except SQLAlchemyError:
+            db.session.rollback()
+            app.logger.exception("Could not check for duplicate hospital records")
+            return jsonify(message="Hospital directory is temporarily unavailable."), 503
+        if any(
+            other.hospital_id != record.hospital_id
+            and normalized_hospital_text(other.hospital_name)
+            == normalized_hospital_text(fields["hospital_name"])
+            and normalized_hospital_text(other.address)
+            == normalized_hospital_text(fields["address"])
+            for other in duplicates
+        ):
+            return jsonify(message="A hospital with the same name and address already exists."), 409
+        for field, value in fields.items():
+            setattr(record, field, value)
+
+    if action == "verify":
+        record.verified = True
+        record.review_status = "verified"
+    elif action == "reject":
+        record.verified = False
+        record.is_active = False
+        record.review_status = "rejected"
+    elif action == "activate":
+        record.is_active = True
+    elif action == "deactivate":
+        record.is_active = False
+
+    record.updated_at = utc_now_naive()
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Failed to update hospital %s", hospital_id)
+        return jsonify(message="Could not update hospital record."), 500
+    return jsonify(
+        message="Hospital record updated.",
+        hospital=serialize_hospital(record, include_admin_fields=True),
     )
 
 

@@ -86,6 +86,33 @@
             <span class="field-error" id="required-by-error"></span>
           </div>
           <div class="form-group">
+            <label for="hospital-city">Select City</label>
+            <select class="form-control" id="hospital-city">
+              <option value="">Select a city</option>
+              <option value="Mangaluru">Mangalore</option>
+              <option value="Bengaluru">Bangalore — Coming Soon</option>
+              <option value="Shivamogga">Shimoga — Coming Soon</option>
+              <option value="Mysuru">Mysore — Coming Soon</option>
+            </select>
+            <small id="hospital-directory-status" class="field-hint" role="status">
+              Select Mangalore to browse hospitals automatically synchronized from OpenStreetMap.
+            </small>
+            <small class="field-hint">
+              Hospital location data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> (ODbL).
+            </small>
+          </div>
+          <div class="form-group">
+            <label for="hospital-directory-select">Hospital directory</label>
+            <select class="form-control" id="hospital-directory-select" disabled>
+              <option value="">Select Mangalore to load hospitals</option>
+            </select>
+          </div>
+          <div class="form-group span-2">
+            <label for="hospital-search">Search hospitals</label>
+            <input class="form-control" id="hospital-search" type="search" placeholder="Type a hospital name" disabled />
+          </div>
+          <input type="hidden" id="hospital-id" name="hospital_id" />
+          <div class="form-group">
             <label for="hospital-name">Hospital / blood bank name <span class="required">*</span></label>
             <input class="form-control" id="hospital-name" name="hospital_name" maxlength="200" required />
             <span class="field-error" id="hospital-name-error"></span>
@@ -100,6 +127,15 @@
             <input class="form-control" id="pincode" name="pincode" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required />
             <span class="field-error" id="pincode-error"></span>
           </div>
+          <div class="form-group" id="hospital-phone-group" style="display:none;">
+            <label for="hospital-phone">Hospital phone</label>
+            <input class="form-control" id="hospital-phone" readonly />
+            <small id="hospital-phone-status" class="field-hint" role="status"></small>
+          </div>
+          <div class="form-group" id="hospital-website-group" style="display:none;">
+            <label for="hospital-website">Hospital website</label>
+            <input class="form-control" id="hospital-website" type="url" readonly />
+          </div>
           <div class="form-group">
             <label for="city">City <span class="required">*</span></label>
             <select class="form-control" id="city" name="city" autocomplete="address-level2" required>
@@ -113,7 +149,7 @@
               <option>Indore</option><option>Jaipur</option><option>Jammu</option>
               <option>Jodhpur</option><option>Kanpur</option><option>Kochi</option>
               <option>Kolkata</option><option>Kozhikode</option><option>Lucknow</option>
-              <option>Ludhiana</option><option>Madurai</option><option>Mangalore</option>
+              <option>Ludhiana</option><option>Madurai</option><option>Mangalore</option><option>Mangaluru</option>
               <option>Meerut</option><option>Mumbai</option><option>Mysuru</option>
               <option>Nagpur</option><option>Nashik</option><option>Patna</option>
               <option>Prayagraj</option><option>Pune</option><option>Raipur</option>
@@ -123,6 +159,10 @@
               <option>Vijayawada</option><option>Visakhapatnam</option>
             </select>
             <span class="field-error" id="city-error"></span>
+          </div>
+          <div class="form-group">
+            <label for="hospital-locality">Hospital locality</label>
+            <input class="form-control" id="hospital-locality" readonly />
           </div>
         </div>
 

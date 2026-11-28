@@ -88,6 +88,30 @@ The app checks the existing MySQL `blood_bank_stock` data for same-city matches 
 
 When a donor accepts a guest request, the app emails the attender the donor's number in the request sequence, name, blood group, and contact number. For multiple units, the messages identify donors as Donor 1, Donor 2, and so on. Request IDs are not included in requester or donor notification emails. Donor contact details are not included in other donors' request feeds. The accepting donor can see the attender's name and phone number for coordination.
 
+## Hospital directory
+
+The requester form offers Mangalore, Bangalore, Shimoga, and Mysore as directory cities. Mangalore uses the internal city name **Mangaluru** and is enabled initially; the other cities show “Coming Soon.” On the first Mangaluru directory request, the app returns TiDB-cached records immediately and starts an overdue OpenStreetMap synchronization in a background worker. It does not call Overpass for every dropdown interaction. The OSM query searches within 15 km of the mapped Mangaluru city point because OSM does not provide a matching administrative boundary for this lookup. Synchronization is shared across app workers, runs at most once per configured interval (seven days by default; configure with `HOSPITAL_SYNC_INTERVAL_SECONDS`), and retains existing database records if Overpass is unavailable.
+
+New Mangaluru records become available automatically. Repeated OSM records are deduplicated; synchronization fills only missing fields and preserves populated or manually corrected values. Request submission validates `hospital_id` and city on the server and saves hospital details from TiDB rather than trusting submitted details. Manual hospital creation is not part of the admin workflow; admins can still edit or deactivate existing records.
+
+The admin dashboard’s **Hospitals** tab shows discovery totals, sync status, and result counts. **Sync Hospitals from OpenStreetMap** starts an authenticated background refresh, and the dashboard polls for its result. A failed refresh is visible to admins while the last cached directory remains available. OSM hospital locations are © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and available under the Open Database License (ODbL).
+
+For an existing database, back it up and review `migrations\create_hospital_directory.sql` before applying it. The additive, rerunnable migration adds `last_synced_at`, a synchronization-state table, a city/name index, and the nullable `hospital_id` request field/index. It does not delete hospital or request records or add a request foreign key. The app’s startup schema check creates the synchronization-state table and adds missing hospital columns/indexes. If an existing `hospitals` table does not use `hospital_id` as its primary key, startup stops for manual schema review rather than rewriting the key. The main `database\blood_bridge_schema.sql` includes the same schema for new databases.
+
+The automatic app workflow is preferred. To preview source data manually for troubleshooting, configure the existing `MYSQL_*` connection variables and run:
+
+```powershell
+python import_mangalore_hospitals.py --dry-run
+```
+
+The optional CLI uses a seven-day local Overpass response cache; pass `--refresh` to bypass it. Dry-run is the default and does not write database records. Review the printed preview before explicitly importing with:
+
+```powershell
+python import_mangalore_hospitals.py --import
+```
+
+The importer updates only missing fields on existing OSM records, skips duplicates, and does not overwrite manually sourced information.
+
 ## Configure request and acceptance email notifications
 
 Blood Bridge emails active, eligible donors whose blood group and city match. The email and donor dashboard request card show the blood group, hospital, city, and required date first. Patient identity and attender contact details are not included in donor notification emails. After acceptance, the attender receives a separate email with the accepting donor's contact details.

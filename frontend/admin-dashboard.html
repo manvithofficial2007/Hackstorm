@@ -277,9 +277,12 @@
       <div class="dash-topbar">
         <div>
           <h1 class="dash-title">Hospital Directory</h1>
-          <p class="dash-subtitle">Use sync to refresh and manage Mangaluru hospital records.</p>
+          <p class="dash-subtitle">Use sync to refresh Mangaluru OSM records, or import the CSV to seed all four cities.</p>
         </div>
-        <button class="btn btn-primary" id="sync-hospitals-btn" onclick="syncHospitals()">Sync Hospitals</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-outline" id="import-csv-btn" onclick="importCsvHospitals()">Import CSV Hospitals</button>
+          <button class="btn btn-primary" id="sync-hospitals-btn" onclick="syncHospitals()">Sync Hospitals</button>
+        </div>
       </div>
 
       <div class="stat-cards">
@@ -323,8 +326,9 @@
               <option value="">All cities</option>
               <option value="Mangaluru">Mangalore</option>
               <option value="Bengaluru">Bangalore</option>
-              <option value="Shivamogga">Shimoga</option>
               <option value="Mysuru">Mysore</option>
+              <option value="Udupi">Udupi</option>
+              <option value="Shivamogga">Shimoga</option>
             </select>
           </div>
         </div>

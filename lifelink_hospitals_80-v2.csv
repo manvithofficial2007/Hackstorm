@@ -1,0 +1,81 @@
+hospital_name,city,phone_number,locality,pincode,latitude,longitude
+A.J. Hospital & Research Centre,Mangalore,0824 222 5533,Kuntikana,575004,12.9001,74.8465
+Father Muller Medical College Hospital,Mangalore,0824 223 8000,Kankanady,575002,12.8648,74.8559
+KMC Hospital,Mangalore,0824 242 2271,Ambedkar Circle,575001,12.8725,74.8475
+Indiana Hospital & Heart Institute,Mangalore,0824 288 0880,Pumpwell,575002,12.8615,74.8687
+Unity Hospital,Mangalore,0824 424 5555,Highland / Kankanady,575002,12.8687,74.8535
+S.C.S. Hospital,Mangalore,0000000028,Balmatta,575002,12.8732,74.8548
+Wenlock District Hospital,Mangalore,0000000001,Hampankatta,575001,12.8693,74.8434
+Government Lady Goschen Hospital,Mangalore,0824 244 5611,Hampankatta,575001,12.8674,74.8436
+E.S.I.C. Hospital,Mangalore,0824 221 8630,Kadri / Shivabagh,575002,12.8837,74.8596
+Yenepoya Medical College Hospital,Mangalore,0824 220 6000,Deralakatte,575018,12.8124,74.8832
+K.S. Hegde Medical Academy Hospital,Mangalore,089710 10000,Deralakatte,575018,12.8091,74.8924
+Tejasvini Hospital,Mangalore,0000000002,Kadri,575002,12.8853,74.8562
+Highland Hospital,Mangalore,0000000003,Falnir,575002,12.8681,74.8519
+City Hospital Research & Diagnostic Centre,Mangalore,0000000004,M.G. Road,575003,12.8831,74.8469
+Colaco Hospital,Mangalore,0000000005,Balmatta,575002,12.8739,74.8576
+A.J. Institute of Medical Sciences Hospital,Mangalore,0824 222 5533,Kuntikana,575004,12.9008,74.8458
+Fr. Muller Hospital Thumbay,Mangalore,0000000006,Thumbay,574143,12.8735,75.0021
+Kankanady Government Hospital,Mangalore,0000000007,Kankanady,575002,12.8654,74.8582
+Global Multispeciality Hospital,Mangalore,0824 656 5975,Urwa,575006,12.8984,74.8351
+Concetta Hospital,Mangalore,0824 229 5121,Kinnigoli,574150,13.0815,74.8567
+Bangalore Baptist Hospital,Bengaluru,080 2333 0323,Hebbal,560024,13.0359,77.5897
+Bowring and Lady Curzon Hospital,Bengaluru,080 2559 1362,Shivajinagar,560001,12.9818,77.6039
+Victoria Hospital,Bengaluru,080 2670 1150,Fort / City Market,560002,12.9634,77.5737
+Jayadeva Institute of Cardiovascular Sciences,Bengaluru,080 2653 4600,Jayanagar 9th Block,560069,12.9182,77.5991
+Kidwai Memorial Institute of Oncology,Bengaluru,080 2609 4000,Hombegowda Nagar,560029,12.9372,77.5973
+St. John's Medical College Hospital,Bengaluru,080 2553 0724,Koramangala,560034,12.9293,77.6206
+Ramaiah Memorial Hospital,Bengaluru,080 2360 8888,MSR Nagar,560054,13.0285,77.5694
+Sagar Hospitals,Bengaluru,080 4288 8888,Jayanagar,560041,12.9279,77.5936
+Manipal Hospital Old Airport Road,Bengaluru,1800 102 4647,Kodihalli,560017,12.9584,77.6488
+Narayana Health City,Bengaluru,1860 208 0208,Bommasandra,560099,12.8058,77.6946
+NIMHANS,Bengaluru,080 2699 5000,Hosur Road,560029,12.9432,77.5968
+St. Philomena's Hospital,Bengaluru,080 4016 4433,Vivek Nagar,560047,12.9576,77.6146
+Mallige Medical Centre,Bengaluru,080 2220 3333,Crescent Road,560001,12.9845,77.5826
+Mallya Hospital,Bengaluru,080 2227 7979,Vittal Mallya Road,560001,12.9718,77.5962
+ESI Hospital Rajajinagar,Bengaluru,080 2332 4112,Rajajinagar,560010,12.9964,77.5543
+K.C. General Hospital,Bengaluru,0000000008,Malleswaram,560003,12.9961,77.5714
+Vanivilas Women and Children Hospital,Bengaluru,080 2670 5206,Fort,560002,12.9625,77.5748
+Rajiv Gandhi Institute of Chest Diseases,Bengaluru,0000000009,Hombegowda Nagar,560029,12.9365,77.5955
+Sakra World Hospital,Bengaluru,080 4969 4969,Bellandur,560103,12.9261,77.6845
+Aster CMI Hospital,Bengaluru,080 4342 0100,Hebbal,560092,13.0543,77.5917
+Apollo BGS Hospitals,Mysore,0821 256 8888,Kuvempunagar,570023,12.2959,76.6258
+Narayana Multispeciality Hospital,Mysore,080 6750 6913,Devanur,570019,12.3422,76.6784
+Manipal Hospital Mysore,Mysore,1800 102 4647,Bannimantap,570015,12.3401,76.6562
+JSS Hospital,Mysore,0821 233 5555,M.G. Road / Agrahara,570004,12.2974,76.6548
+K.R. Hospital,Mysore,0821 252 0512,Irwin Road,570001,12.3137,76.6517
+CSI Holdsworth Memorial Hospital,Mysore,0000000010,Mandi Mohalla,570001,12.3204,76.6534
+DRM Multispeciality Hospital,Mysore,0821 400 1000,V.V. Mohalla,570002,12.3228,76.6311
+Sigma Hospital,Mysore,0821 426 6661,Saraswathipuram,570009,12.3018,76.6345
+Cauvery Heart and Multispeciality Hospital,Mysore,0821 254 4444,Siddhartha Layout,570011,12.2996,76.6805
+Nethradhama Super Speciality Eye Hospital,Mysore,080 2663 3770,Chamarajapuram,570005,12.3039,76.6416
+Vikram Hospital,Mysore,0821 242 8000,V.V. Mohalla,570002,12.3264,76.6352
+Bhanavi Hospital,Mysore,0000000011,Kuvempunagar,570023,12.2917,76.6285
+Brindavan Hospital,Mysore,0000000012,Jayalakshmipuram,570012,12.3211,76.6254
+Shubhodaya Hospital,Mysore,0000000013,Teachers Layout,570011,12.2971,76.6852
+Secure Hospitals,Mysore,0000000014,Lakshmipuram,570004,12.3015,76.6462
+Annapoorna Orthopaedic and Speciality Hospital,Mysore,0000000015,Lakshmipuram,570004,12.3017,76.6465
+Manasa Orthopaedic Hospital,Mysore,0000000016,Bogadi,570009,12.3029,76.6124
+Nagarajegowda Memorial Hospital,Mysore,0821 428 0777,Hootagalli,570018,12.3486,76.5829
+Nethra Eye Hospital,Mysore,0000000017,Saraswathipuram,570009,12.3005,76.6331
+Government Maternity Hospital,Mysore,0000000018,Jayanagar,570014,12.2882,76.6468
+Adarsha Hospital,Udupi,0820 253 5289,Brahmagiri,576101,13.3377,74.7429
+Kasturba Hospital,Udupi,0820 257 1201,Manipal,576104,13.3536,74.7897
+Dr. T.M.A. Pai Hospital,Udupi,0820 252 1201,Kunjibettu,576102,13.3418,74.7568
+C.S.I. Lombard Memorial Hospital,Udupi,0820 252 0384,Udupi,576101,13.3441,74.7453
+Dr. A.V. Baliga Memorial Hospital,Udupi,0820 253 5299,Doddanagudde,576102,13.3512,74.7584
+District Hospital Udupi,Udupi,0000000019,Ajjarkad,576101,13.3342,74.7424
+Government Women and Children Hospital,Udupi,0000000020,Ajjarkad,576101,13.3338,74.7419
+Prasad Nethralaya,Udupi,9481423095,A.J. Alse Road,576101,13.3396,74.7478
+City Hospital,Udupi,0000000021,Udupi,576101,13.3389,74.7469
+Gandhi Hospital,Udupi,0000000022,Udupi,576101,13.3392,74.7461
+Mitra Hospital,Udupi,0000000023,Udupi,576101,13.3435,74.7518
+Lalith Hospital,Udupi,0000000024,Udupi,576101,13.3385,74.7455
+Mahesh Hospital,Udupi,0000000025,Udupi,576103,13.4331,74.7458
+Sunag Ortho Health Care,Udupi,0820 252 5259,Maruthi Veethika,576103,13.3398,74.7466
+Anugraha Medical Centre,Udupi,0820 252 4081,Kunjibettu,576102,13.3426,74.7601
+Shirdi Sai Baba Cancer Hospital and Research Centre,Udupi,0000000026,Manipal,576104,13.3529,74.7889
+Manipal Hospital,Udupi,093600 95923,Saralebettu,576104,13.3582,74.7934
+Dr. TMA Pai Rotary Hospital,Udupi,0000000027,Karkala,574104,13.2144,74.9968
+Spandana Maternity and General Hospital,Udupi,8861103944,"Mangalore Road, Karkala",574104,13.2112,74.9951
+Surgeons Hospital,Udupi,9535321487,Koteshwar,576222,13.5934,74.6968

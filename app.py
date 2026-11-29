@@ -4122,6 +4122,191 @@ def update_admin_hospital(hospital_id):
     )
 
 
+# ---------------------------------------------------------------------------
+# Embedded CSV hospital data — 80 hospitals across 4 cities.
+# Source: lifelink_hospitals_80-v2.csv
+# ---------------------------------------------------------------------------
+_CSV_HOSPITALS = [
+    # Mangalore (20)
+    {"hospital_name": "A.J. Hospital & Research Centre", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Kuntikana", "pincode": "575004", "phone": "0824 222 5533", "latitude": 12.9001, "longitude": 74.8465},
+    {"hospital_name": "Father Muller Medical College Hospital", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Kankanady", "pincode": "575002", "phone": "0824 223 8000", "latitude": 12.8648, "longitude": 74.8559},
+    {"hospital_name": "KMC Hospital", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Ambedkar Circle", "pincode": "575001", "phone": "0824 242 2271", "latitude": 12.8725, "longitude": 74.8475},
+    {"hospital_name": "Indiana Hospital & Heart Institute", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Pumpwell", "pincode": "575002", "phone": "0824 288 0880", "latitude": 12.8615, "longitude": 74.8687},
+    {"hospital_name": "Unity Hospital", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Highland / Kankanady", "pincode": "575002", "phone": "0824 424 5555", "latitude": 12.8687, "longitude": 74.8535},
+    {"hospital_name": "S.C.S. Hospital", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Balmatta", "pincode": "575002", "phone": None, "latitude": 12.8732, "longitude": 74.8548},
+    {"hospital_name": "Wenlock District Hospital", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Hampankatta", "pincode": "575001", "phone": None, "latitude": 12.8693, "longitude": 74.8434},
+    {"hospital_name": "Government Lady Goschen Hospital", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Hampankatta", "pincode": "575001", "phone": "0824 244 5611", "latitude": 12.8674, "longitude": 74.8436},
+    {"hospital_name": "E.S.I.C. Hospital", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Kadri / Shivabagh", "pincode": "575002", "phone": "0824 221 8630", "latitude": 12.8837, "longitude": 74.8596},
+    {"hospital_name": "Yenepoya Medical College Hospital", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Deralakatte", "pincode": "575018", "phone": "0824 220 6000", "latitude": 12.8124, "longitude": 74.8832},
+    {"hospital_name": "K.S. Hegde Medical Academy Hospital", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Deralakatte", "pincode": "575018", "phone": "089710 10000", "latitude": 12.8091, "longitude": 74.8924},
+    {"hospital_name": "Tejasvini Hospital", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Kadri", "pincode": "575002", "phone": None, "latitude": 12.8853, "longitude": 74.8562},
+    {"hospital_name": "Highland Hospital", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Falnir", "pincode": "575002", "phone": None, "latitude": 12.8681, "longitude": 74.8519},
+    {"hospital_name": "City Hospital Research & Diagnostic Centre", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "M.G. Road", "pincode": "575003", "phone": None, "latitude": 12.8831, "longitude": 74.8469},
+    {"hospital_name": "Colaco Hospital", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Balmatta", "pincode": "575002", "phone": None, "latitude": 12.8739, "longitude": 74.8576},
+    {"hospital_name": "A.J. Institute of Medical Sciences Hospital", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Kuntikana", "pincode": "575004", "phone": "0824 222 5533", "latitude": 12.9008, "longitude": 74.8458},
+    {"hospital_name": "Fr. Muller Hospital Thumbay", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Thumbay", "pincode": "574143", "phone": None, "latitude": 12.8735, "longitude": 75.0021},
+    {"hospital_name": "Kankanady Government Hospital", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Kankanady", "pincode": "575002", "phone": None, "latitude": 12.8654, "longitude": 74.8582},
+    {"hospital_name": "Global Multispeciality Hospital", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Urwa", "pincode": "575006", "phone": "0824 656 5975", "latitude": 12.8984, "longitude": 74.8351},
+    {"hospital_name": "Concetta Hospital", "city": "Mangaluru", "district": "Dakshina Kannada", "locality": "Kinnigoli", "pincode": "574150", "phone": "0824 229 5121", "latitude": 13.0815, "longitude": 74.8567},
+    # Bengaluru (20)
+    {"hospital_name": "Bangalore Baptist Hospital", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Hebbal", "pincode": "560024", "phone": "080 2333 0323", "latitude": 13.0359, "longitude": 77.5897},
+    {"hospital_name": "Bowring and Lady Curzon Hospital", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Shivajinagar", "pincode": "560001", "phone": "080 2559 1362", "latitude": 12.9818, "longitude": 77.6039},
+    {"hospital_name": "Victoria Hospital", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Fort / City Market", "pincode": "560002", "phone": "080 2670 1150", "latitude": 12.9634, "longitude": 77.5737},
+    {"hospital_name": "Jayadeva Institute of Cardiovascular Sciences", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Jayanagar 9th Block", "pincode": "560069", "phone": "080 2653 4600", "latitude": 12.9182, "longitude": 77.5991},
+    {"hospital_name": "Kidwai Memorial Institute of Oncology", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Hombegowda Nagar", "pincode": "560029", "phone": "080 2609 4000", "latitude": 12.9372, "longitude": 77.5973},
+    {"hospital_name": "St. John's Medical College Hospital", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Koramangala", "pincode": "560034", "phone": "080 2553 0724", "latitude": 12.9293, "longitude": 77.6206},
+    {"hospital_name": "Ramaiah Memorial Hospital", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "MSR Nagar", "pincode": "560054", "phone": "080 2360 8888", "latitude": 13.0285, "longitude": 77.5694},
+    {"hospital_name": "Sagar Hospitals", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Jayanagar", "pincode": "560041", "phone": "080 4288 8888", "latitude": 12.9279, "longitude": 77.5936},
+    {"hospital_name": "Manipal Hospital Old Airport Road", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Kodihalli", "pincode": "560017", "phone": "1800 102 4647", "latitude": 12.9584, "longitude": 77.6488},
+    {"hospital_name": "Narayana Health City", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Bommasandra", "pincode": "560099", "phone": "1860 208 0208", "latitude": 12.8058, "longitude": 77.6946},
+    {"hospital_name": "NIMHANS", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Hosur Road", "pincode": "560029", "phone": "080 2699 5000", "latitude": 12.9432, "longitude": 77.5968},
+    {"hospital_name": "St. Philomena's Hospital", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Vivek Nagar", "pincode": "560047", "phone": "080 4016 4433", "latitude": 12.9576, "longitude": 77.6146},
+    {"hospital_name": "Mallige Medical Centre", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Crescent Road", "pincode": "560001", "phone": "080 2220 3333", "latitude": 12.9845, "longitude": 77.5826},
+    {"hospital_name": "Mallya Hospital", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Vittal Mallya Road", "pincode": "560001", "phone": "080 2227 7979", "latitude": 12.9718, "longitude": 77.5962},
+    {"hospital_name": "ESI Hospital Rajajinagar", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Rajajinagar", "pincode": "560010", "phone": "080 2332 4112", "latitude": 12.9964, "longitude": 77.5543},
+    {"hospital_name": "K.C. General Hospital", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Malleswaram", "pincode": "560003", "phone": None, "latitude": 12.9961, "longitude": 77.5714},
+    {"hospital_name": "Vanivilas Women and Children Hospital", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Fort", "pincode": "560002", "phone": "080 2670 5206", "latitude": 12.9625, "longitude": 77.5748},
+    {"hospital_name": "Rajiv Gandhi Institute of Chest Diseases", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Hombegowda Nagar", "pincode": "560029", "phone": None, "latitude": 12.9365, "longitude": 77.5955},
+    {"hospital_name": "Sakra World Hospital", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Bellandur", "pincode": "560103", "phone": "080 4969 4969", "latitude": 12.9261, "longitude": 77.6845},
+    {"hospital_name": "Aster CMI Hospital", "city": "Bengaluru", "district": "Bengaluru Urban", "locality": "Hebbal", "pincode": "560092", "phone": "080 4342 0100", "latitude": 13.0543, "longitude": 77.5917},
+    # Mysore (20)
+    {"hospital_name": "Apollo BGS Hospitals", "city": "Mysuru", "district": "Mysuru", "locality": "Kuvempunagar", "pincode": "570023", "phone": "0821 256 8888", "latitude": 12.2959, "longitude": 76.6258},
+    {"hospital_name": "Narayana Multispeciality Hospital", "city": "Mysuru", "district": "Mysuru", "locality": "Devanur", "pincode": "570019", "phone": "080 6750 6913", "latitude": 12.3422, "longitude": 76.6784},
+    {"hospital_name": "Manipal Hospital Mysore", "city": "Mysuru", "district": "Mysuru", "locality": "Bannimantap", "pincode": "570015", "phone": "1800 102 4647", "latitude": 12.3401, "longitude": 76.6562},
+    {"hospital_name": "JSS Hospital", "city": "Mysuru", "district": "Mysuru", "locality": "M.G. Road / Agrahara", "pincode": "570004", "phone": "0821 233 5555", "latitude": 12.2974, "longitude": 76.6548},
+    {"hospital_name": "K.R. Hospital", "city": "Mysuru", "district": "Mysuru", "locality": "Irwin Road", "pincode": "570001", "phone": "0821 252 0512", "latitude": 12.3137, "longitude": 76.6517},
+    {"hospital_name": "CSI Holdsworth Memorial Hospital", "city": "Mysuru", "district": "Mysuru", "locality": "Mandi Mohalla", "pincode": "570001", "phone": None, "latitude": 12.3204, "longitude": 76.6534},
+    {"hospital_name": "DRM Multispeciality Hospital", "city": "Mysuru", "district": "Mysuru", "locality": "V.V. Mohalla", "pincode": "570002", "phone": "0821 400 1000", "latitude": 12.3228, "longitude": 76.6311},
+    {"hospital_name": "Sigma Hospital", "city": "Mysuru", "district": "Mysuru", "locality": "Saraswathipuram", "pincode": "570009", "phone": "0821 426 6661", "latitude": 12.3018, "longitude": 76.6345},
+    {"hospital_name": "Cauvery Heart and Multispeciality Hospital", "city": "Mysuru", "district": "Mysuru", "locality": "Siddhartha Layout", "pincode": "570011", "phone": "0821 254 4444", "latitude": 12.2996, "longitude": 76.6805},
+    {"hospital_name": "Nethradhama Super Speciality Eye Hospital", "city": "Mysuru", "district": "Mysuru", "locality": "Chamarajapuram", "pincode": "570005", "phone": "080 2663 3770", "latitude": 12.3039, "longitude": 76.6416},
+    {"hospital_name": "Vikram Hospital", "city": "Mysuru", "district": "Mysuru", "locality": "V.V. Mohalla", "pincode": "570002", "phone": "0821 242 8000", "latitude": 12.3264, "longitude": 76.6352},
+    {"hospital_name": "Bhanavi Hospital", "city": "Mysuru", "district": "Mysuru", "locality": "Kuvempunagar", "pincode": "570023", "phone": None, "latitude": 12.2917, "longitude": 76.6285},
+    {"hospital_name": "Brindavan Hospital", "city": "Mysuru", "district": "Mysuru", "locality": "Jayalakshmipuram", "pincode": "570012", "phone": None, "latitude": 12.3211, "longitude": 76.6254},
+    {"hospital_name": "Shubhodaya Hospital", "city": "Mysuru", "district": "Mysuru", "locality": "Teachers Layout", "pincode": "570011", "phone": None, "latitude": 12.2971, "longitude": 76.6852},
+    {"hospital_name": "Secure Hospitals", "city": "Mysuru", "district": "Mysuru", "locality": "Lakshmipuram", "pincode": "570004", "phone": None, "latitude": 12.3015, "longitude": 76.6462},
+    {"hospital_name": "Annapoorna Orthopaedic and Speciality Hospital", "city": "Mysuru", "district": "Mysuru", "locality": "Lakshmipuram", "pincode": "570004", "phone": None, "latitude": 12.3017, "longitude": 76.6465},
+    {"hospital_name": "Manasa Orthopaedic Hospital", "city": "Mysuru", "district": "Mysuru", "locality": "Bogadi", "pincode": "570009", "phone": None, "latitude": 12.3029, "longitude": 76.6124},
+    {"hospital_name": "Nagarajegowda Memorial Hospital", "city": "Mysuru", "district": "Mysuru", "locality": "Hootagalli", "pincode": "570018", "phone": "0821 428 0777", "latitude": 12.3486, "longitude": 76.5829},
+    {"hospital_name": "Nethra Eye Hospital", "city": "Mysuru", "district": "Mysuru", "locality": "Saraswathipuram", "pincode": "570009", "phone": None, "latitude": 12.3005, "longitude": 76.6331},
+    {"hospital_name": "Government Maternity Hospital", "city": "Mysuru", "district": "Mysuru", "locality": "Jayanagar", "pincode": "570014", "phone": None, "latitude": 12.2882, "longitude": 76.6468},
+    # Udupi (20)
+    {"hospital_name": "Adarsha Hospital", "city": "Udupi", "district": "Udupi", "locality": "Brahmagiri", "pincode": "576101", "phone": "0820 253 5289", "latitude": 13.3377, "longitude": 74.7429},
+    {"hospital_name": "Kasturba Hospital", "city": "Udupi", "district": "Udupi", "locality": "Manipal", "pincode": "576104", "phone": "0820 257 1201", "latitude": 13.3536, "longitude": 74.7897},
+    {"hospital_name": "Dr. T.M.A. Pai Hospital", "city": "Udupi", "district": "Udupi", "locality": "Kunjibettu", "pincode": "576102", "phone": "0820 252 1201", "latitude": 13.3418, "longitude": 74.7568},
+    {"hospital_name": "C.S.I. Lombard Memorial Hospital", "city": "Udupi", "district": "Udupi", "locality": "Udupi", "pincode": "576101", "phone": "0820 252 0384", "latitude": 13.3441, "longitude": 74.7453},
+    {"hospital_name": "Dr. A.V. Baliga Memorial Hospital", "city": "Udupi", "district": "Udupi", "locality": "Doddanagudde", "pincode": "576102", "phone": "0820 253 5299", "latitude": 13.3512, "longitude": 74.7584},
+    {"hospital_name": "District Hospital Udupi", "city": "Udupi", "district": "Udupi", "locality": "Ajjarkad", "pincode": "576101", "phone": None, "latitude": 13.3342, "longitude": 74.7424},
+    {"hospital_name": "Government Women and Children Hospital", "city": "Udupi", "district": "Udupi", "locality": "Ajjarkad", "pincode": "576101", "phone": None, "latitude": 13.3338, "longitude": 74.7419},
+    {"hospital_name": "Prasad Nethralaya", "city": "Udupi", "district": "Udupi", "locality": "A.J. Alse Road", "pincode": "576101", "phone": "9481423095", "latitude": 13.3396, "longitude": 74.7478},
+    {"hospital_name": "City Hospital", "city": "Udupi", "district": "Udupi", "locality": "Udupi", "pincode": "576101", "phone": None, "latitude": 13.3389, "longitude": 74.7469},
+    {"hospital_name": "Gandhi Hospital", "city": "Udupi", "district": "Udupi", "locality": "Udupi", "pincode": "576101", "phone": None, "latitude": 13.3392, "longitude": 74.7461},
+    {"hospital_name": "Mitra Hospital", "city": "Udupi", "district": "Udupi", "locality": "Udupi", "pincode": "576101", "phone": None, "latitude": 13.3435, "longitude": 74.7518},
+    {"hospital_name": "Lalith Hospital", "city": "Udupi", "district": "Udupi", "locality": "Udupi", "pincode": "576101", "phone": None, "latitude": 13.3385, "longitude": 74.7455},
+    {"hospital_name": "Mahesh Hospital", "city": "Udupi", "district": "Udupi", "locality": "Udupi", "pincode": "576103", "phone": None, "latitude": 13.4331, "longitude": 74.7458},
+    {"hospital_name": "Sunag Ortho Health Care", "city": "Udupi", "district": "Udupi", "locality": "Maruthi Veethika", "pincode": "576103", "phone": "0820 252 5259", "latitude": 13.3398, "longitude": 74.7466},
+    {"hospital_name": "Anugraha Medical Centre", "city": "Udupi", "district": "Udupi", "locality": "Kunjibettu", "pincode": "576102", "phone": "0820 252 4081", "latitude": 13.3426, "longitude": 74.7601},
+    {"hospital_name": "Shirdi Sai Baba Cancer Hospital and Research Centre", "city": "Udupi", "district": "Udupi", "locality": "Manipal", "pincode": "576104", "phone": None, "latitude": 13.3529, "longitude": 74.7889},
+    {"hospital_name": "Manipal Hospital", "city": "Udupi", "district": "Udupi", "locality": "Saralebettu", "pincode": "576104", "phone": "093600 95923", "latitude": 13.3582, "longitude": 74.7934},
+    {"hospital_name": "Dr. TMA Pai Rotary Hospital", "city": "Udupi", "district": "Udupi", "locality": "Karkala", "pincode": "574104", "phone": None, "latitude": 13.2144, "longitude": 74.9968},
+    {"hospital_name": "Spandana Maternity and General Hospital", "city": "Udupi", "district": "Udupi", "locality": "Mangalore Road, Karkala", "pincode": "574104", "phone": "8861103944", "latitude": 13.2112, "longitude": 74.9951},
+    {"hospital_name": "Surgeons Hospital", "city": "Udupi", "district": "Udupi", "locality": "Koteshwar", "pincode": "576222", "phone": "9535321487", "latitude": 13.5934, "longitude": 74.6968},
+]
+
+
+@app.post("/api/admin/hospitals/import-csv")
+@roles_required("admin")
+def admin_import_csv_hospitals():
+    """Import the embedded CSV hospitals (80 records across 4 cities) into the database.
+
+    Query params:
+        refresh=true  — update phone/pincode/coordinates on existing CSV records too.
+
+    Returns a summary of inserted / updated / skipped counts per city.
+    """
+    refresh = request.args.get("refresh", "").lower() in {"1", "true", "yes"}
+    source = "csv_lifelink"
+
+    def _normalized(value):
+        return " ".join(str(value or "").casefold().split())
+
+    cities = list({r["city"] for r in _CSV_HOSPITALS})
+    try:
+        existing_records = Hospital.query.filter(
+            Hospital.city.in_(cities)
+        ).all()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Could not load existing hospitals for CSV import")
+        return jsonify(message="Hospital directory is temporarily unavailable."), 503
+
+    # Index CSV-sourced records by (city, normalized name).
+    existing_by_key = {
+        (rec.city, _normalized(rec.hospital_name)): rec
+        for rec in existing_records
+        if rec.source == source
+    }
+
+    synced_at = utc_now_naive()
+    summary = {"inserted": 0, "updated": 0, "skipped": 0, "total": len(_CSV_HOSPITALS)}
+    pending_additions = []
+
+    for incoming in _CSV_HOSPITALS:
+        key = (incoming["city"], _normalized(incoming["hospital_name"]))
+        existing = existing_by_key.get(key)
+
+        if existing is not None:
+            if refresh:
+                existing.locality = incoming.get("locality")
+                existing.phone = incoming.get("phone")
+                existing.pincode = incoming.get("pincode")
+                existing.latitude = incoming.get("latitude")
+                existing.longitude = incoming.get("longitude")
+                existing.verified = True
+                existing.is_active = True
+                existing.review_status = "verified"
+                existing.last_synced_at = synced_at
+                summary["updated"] += 1
+            else:
+                summary["skipped"] += 1
+            continue
+
+        pending_additions.append(
+            Hospital(
+                hospital_name=incoming["hospital_name"],
+                district=incoming["district"],
+                state="Karnataka",
+                city=incoming["city"],
+                locality=incoming.get("locality"),
+                street=None,
+                address=None,
+                phone=incoming.get("phone"),
+                pincode=incoming.get("pincode"),
+                website=None,
+                latitude=incoming.get("latitude"),
+                longitude=incoming.get("longitude"),
+                osm_id=None,
+                osm_type=None,
+                source=source,
+                verified=True,
+                is_active=True,
+                review_status="verified",
+                last_synced_at=synced_at,
+            )
+        )
+        summary["inserted"] += 1
+
+    try:
+        db.session.add_all(pending_additions)
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Failed to save CSV hospital records")
+        return jsonify(message="Could not save hospital records."), 500
+
+    return jsonify(message="CSV hospital import complete.", summary=summary)
+
+
 @app.get("/api/medical-officer/stats")
 @roles_required("medical_officer")
 def medical_officer_stats():

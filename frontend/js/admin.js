@@ -629,6 +629,29 @@ async function pollHospitalSyncStatus() {
   }
 }
 
+async function importCsvHospitals() {
+  const button = document.getElementById('import-csv-btn');
+  if (button) {
+    button.disabled = true;
+    button.textContent = 'Importing…';
+  }
+  const result = await apiPost('/admin/hospitals/import-csv', {});
+  if (button) {
+    button.disabled = false;
+    button.textContent = 'Import CSV Hospitals';
+  }
+  if (!result.ok) {
+    showToast(result.data?.message || 'Could not import CSV hospitals.', 'error');
+    return;
+  }
+  const s = result.data?.summary || {};
+  showToast(
+    `CSV import complete — ${s.inserted ?? 0} inserted, ${s.updated ?? 0} updated, ${s.skipped ?? 0} skipped.`,
+    'success'
+  );
+  await loadHospitalsTab();
+}
+
 // ── Add / Edit blood bank modal ────────────────────────────
 function openAddBankModal() {
   _editingBankId = null;

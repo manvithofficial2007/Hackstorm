@@ -70,6 +70,7 @@ function trackingStatusLabel(status) {
     accepted: 'Accepted',
     completed: 'Completed',
     cancelled: 'Cancelled',
+    satisfied: 'Satisfied',
     not_donated: 'Not donated',
     not_eligible: 'Not eligible',
   };
@@ -82,6 +83,7 @@ function trackingStatusClass(status) {
     accepted: 'accepted',
     completed: 'completed',
     cancelled: 'cancelled',
+    satisfied: 'completed',
     not_donated: 'not-donated',
     not_eligible: 'not-eligible',
   };
@@ -151,7 +153,7 @@ function renderTrackedRequests(requests) {
     // are not applicable — the patient should contact the blood bank directly.
     const fulfilledByBank = record.fulfillment_path === 'blood_bank';
     const canReraise = !fulfilledByBank &&
-      !['completed', 'cancelled'].includes(record.status) &&
+      !['completed', 'cancelled', 'satisfied'].includes(record.status) &&
       Number(record.remaining_units) > 0;
     const hasAcceptedDonor = (record.accepted_donors || []).some(donor =>
       ['accepted', 'completed', 'not_eligible'].includes(donor.status)
@@ -186,6 +188,7 @@ function renderTrackedRequests(requests) {
           <span class="tracking-status tracking-status-${trackingStatusClass(record.status)}">${trackingEscape(trackingStatusLabel(record.status))}</span>
         </header>
 
+        ${!fulfilledByBank ? `
         <section class="tracking-progress" aria-label="Donation progress">
           <div class="tracking-progress-heading">
             <strong>${completedUnits} of ${requestedUnits} unit(s) completed</strong>
@@ -197,6 +200,7 @@ function renderTrackedRequests(requests) {
             <span style="width:${completionPercent}%;"></span>
           </div>
         </section>
+        ` : ''}
 
         <section class="tracking-request-details" aria-label="Request details">
           <h4 class="tracking-subsection-title">Request details</h4>
@@ -211,7 +215,7 @@ function renderTrackedRequests(requests) {
           ${notes}
         </section>
 
-        ${donorSection}
+        ${!fulfilledByBank ? donorSection : ''}
 
         ${fulfilledByBank ? `
           <div class="tracking-bank-notice">

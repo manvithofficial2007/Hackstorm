@@ -29,7 +29,7 @@ EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 
 DO $$ BEGIN
-    CREATE TYPE request_status AS ENUM ('pending', 'accepted', 'completed', 'cancelled');
+    CREATE TYPE request_status AS ENUM ('pending', 'accepted', 'completed', 'cancelled', 'satisfied');
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 

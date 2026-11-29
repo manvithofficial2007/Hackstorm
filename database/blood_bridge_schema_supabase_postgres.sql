@@ -168,6 +168,9 @@ CREATE TABLE IF NOT EXISTS blood_requests (
 ALTER TABLE blood_requests
 ADD COLUMN IF NOT EXISTS hospital_id BIGINT;
 
+ALTER TABLE blood_requests
+ADD COLUMN IF NOT EXISTS fulfillment_path VARCHAR(20);
+
 DO $$ BEGIN
     ALTER TABLE blood_requests
     ADD CONSTRAINT fk_request_hospital

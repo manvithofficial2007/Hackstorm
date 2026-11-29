@@ -30,10 +30,16 @@ function renderBankMatches(banks) {
         .filter(Boolean)
         .map(escapeHtml)
         .join(', ');
+      const associatedBadge = bank.associated_hospital_name
+        ? `<span class="request-bank-match__badge">Associated Blood Bank</span>`
+        : '';
       return `
-      <article class="request-bank-match">
+      <article class="request-bank-match${bank.associated_hospital_name ? ' request-bank-match--associated' : ''}">
         <div class="request-bank-match__main">
-          <strong class="request-bank-match__name">${escapeHtml(bank.name)}</strong>
+          <div class="request-bank-match__name-row">
+            <strong class="request-bank-match__name">${escapeHtml(bank.name)}</strong>
+            ${associatedBadge}
+          </div>
           ${location ? `<div class="request-bank-match__location">${location}</div>` : ''}
           <div class="request-bank-match__phone">${bank.contact
             ? `Phone: ${escapeHtml(bank.contact)}`
@@ -42,7 +48,7 @@ function renderBankMatches(banks) {
         <div class="request-bank-match__actions">
           <span class="request-bank-match__status" role="status">Available</span>
           ${bank.contact
-            ? `<a class="btn btn-primary btn-sm" href="tel:${escapeHtml(bank.contact)}">Call Blood Bank</a>`
+            ? `<a class="btn btn-primary btn-sm" href="tel:${escapeHtml(bank.contact)}">Request Blood</a>`
             : ''}
         </div>
       </article>

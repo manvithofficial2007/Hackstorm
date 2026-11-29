@@ -69,8 +69,7 @@ async function loadOverviewData() {
     setText('adm-stat-pending',    s.pending_requests);
     setText('adm-stat-banks',      s.blood_banks);
     setText('adm-stat-hospitals', s.total_hospitals);
-    setText('adm-stat-hospitals-verified', s.verified_hospitals);
-    setText('adm-stat-hospitals-pending', s.pending_hospitals);
+    setText('adm-stat-hospitals-active', s.active_hospitals);
     setText('adm-stat-hospitals-inactive', s.inactive_hospitals);
   }
 
@@ -483,9 +482,8 @@ function renderHospitalsTable() {
       ? new Date(hospital.last_synced_at + (hospital.last_synced_at.endsWith('Z') ? '' : 'Z'))
           .toLocaleDateString()
       : '—';
-    const reviewButtons = hospital.verified
-      ? `<button class="btn btn-ghost btn-sm" onclick="updateHospitalStatus(${Number(hospital.id)}, 'reject')">Reject</button>`
-      : `<button class="btn btn-ghost btn-sm" onclick="updateHospitalStatus(${Number(hospital.id)}, 'verify')">Verify</button>`;
+    const toggleLabel = hospital.is_active ? 'Deactivate' : 'Activate';
+    const toggleAction = hospital.is_active ? 'deactivate' : 'activate';
     return `
       <tr>
         <td><strong>${escHtml(hospital.hospital_name)}</strong><br/><span style="font-size:12px;color:var(--color-text-muted);">${escHtml(hospital.address || hospital.locality || 'Address not provided')}</span></td>
@@ -496,8 +494,7 @@ function renderHospitalsTable() {
         <td>${active}</td>
         <td><div class="table-actions">
           <button class="btn btn-ghost btn-sm" onclick="openHospitalModal(${Number(hospital.id)})">Edit</button>
-          ${reviewButtons}
-          <button class="btn btn-ghost btn-sm" ${!hospital.is_active && !hospital.verified ? 'disabled' : ''} onclick="updateHospitalStatus(${Number(hospital.id)}, '${hospital.is_active ? 'deactivate' : 'activate'}')">${hospital.is_active ? 'Deactivate' : 'Activate'}</button>
+          <button class="btn btn-ghost btn-sm" onclick="updateHospitalStatus(${Number(hospital.id)}, '${toggleAction}')">${toggleLabel}</button>
         </div></td>
       </tr>
     `;
@@ -579,10 +576,7 @@ async function saveHospitalRecord() {
 }
 
 async function updateHospitalStatus(id, action) {
-  if (action === 'reject' && !window.confirm('Reject this hospital record? It will remain hidden from requesters.')) {
-    return;
-  }
-  if (action === 'deactivate' && !window.confirm('Deactivate this hospital? It will be hidden from requesters.')) {
+  if (action === 'deactivate' && !window.confirm('Deactivate this hospital? It will be hidden from patients.')) {
     return;
   }
   const result = await apiPatch(`/admin/hospitals/${Number(id)}`, { action });

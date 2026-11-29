@@ -174,7 +174,7 @@ class HospitalDirectoryTests(unittest.TestCase):
         self.assertEqual(response.json["message"], "Select a valid hospital.")
 
     def test_public_hospital_detail_returns_only_active_directory_records(self):
-        hospital = SimpleNamespace(
+        base = dict(
             hospital_id=19,
             hospital_name="Mangaluru General",
             district="Dakshina Kannada",
@@ -190,15 +190,19 @@ class HospitalDirectoryTests(unittest.TestCase):
             longitude=None,
             source="OpenStreetMap",
             last_synced_at=None,
-            verified=True,
-            is_active=True,
-            review_status="verified",
         )
-        with patch.object(blood_bridge.db.session, "get", return_value=hospital):
+        # Active and verified → visible
+        active_hospital = SimpleNamespace(verified=True, is_active=True, review_status="verified", **base)
+        with patch.object(blood_bridge.db.session, "get", return_value=active_hospital):
             response = self.client.get("/api/hospitals/19")
-
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["hospital_name"], "Mangaluru General")
+
+        # Deactivated → hidden (404)
+        inactive_hospital = SimpleNamespace(verified=True, is_active=False, review_status="verified", **base)
+        with patch.object(blood_bridge.db.session, "get", return_value=inactive_hospital):
+            inactive_response = self.client.get("/api/hospitals/19")
+        self.assertEqual(inactive_response.status_code, 404)
 
     def test_request_rejects_unverified_hospital_selection(self):
         hospital = SimpleNamespace(
@@ -294,7 +298,9 @@ class HospitalDirectoryTests(unittest.TestCase):
         self.assertEqual(saved.pincode, "575001")
         self.assertEqual(saved.city, "Mangaluru")
 
-    def test_admin_can_verify_then_activate_a_hospital(self):
+    def test_admin_can_activate_and_deactivate_a_hospital(self):
+        """Activate sets verified+review_status+is_active in a single step.
+        Deactivate clears is_active only, preserving the verified status."""
         hospital = SimpleNamespace(
             hospital_id=2,
             hospital_name="Hospital",
@@ -327,23 +333,41 @@ class HospitalDirectoryTests(unittest.TestCase):
             patch.object(blood_bridge.db.session, "get", return_value=hospital),
             patch.object(blood_bridge.db.session, "commit"),
         ):
-            verified = self.client.patch(
-                "/api/admin/hospitals/2",
-                json={"action": "verify"},
-                headers=headers,
-            )
-            self.assertEqual(verified.status_code, 200)
-            self.assertTrue(hospital.verified)
-            self.assertEqual(hospital.review_status, "verified")
-            self.assertFalse(hospital.is_active)
+            # Single activate step — also marks as verified
             activated = self.client.patch(
                 "/api/admin/hospitals/2",
                 json={"action": "activate"},
                 headers=headers,
             )
+            self.assertEqual(activated.status_code, 200)
+            self.assertTrue(hospital.is_active)
+            self.assertTrue(hospital.verified)
+            self.assertEqual(hospital.review_status, "verified")
 
-        self.assertEqual(activated.status_code, 200)
-        self.assertTrue(hospital.is_active)
+            # Deactivate — hides from patients, keeps verified flag
+            deactivated = self.client.patch(
+                "/api/admin/hospitals/2",
+                json={"action": "deactivate"},
+                headers=headers,
+            )
+
+        self.assertEqual(deactivated.status_code, 200)
+        self.assertFalse(hospital.is_active)
+        self.assertTrue(hospital.verified)   # verified status preserved
+        self.assertEqual(hospital.review_status, "verified")
+
+        # Confirm verify/reject actions are no longer accepted
+        with (
+            patch("app.current_user", return_value=admin),
+            patch.object(blood_bridge.db.session, "get", return_value=hospital),
+        ):
+            for forbidden_action in ("verify", "reject"):
+                resp = self.client.patch(
+                    "/api/admin/hospitals/2",
+                    json={"action": forbidden_action},
+                    headers=headers,
+                )
+                self.assertEqual(resp.status_code, 400, f"action={forbidden_action!r} should be rejected")
 
 
 class HospitalImportTests(unittest.TestCase):

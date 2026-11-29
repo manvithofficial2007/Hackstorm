@@ -368,6 +368,26 @@
   flex: 0 0 auto;
 }
 
+.tracking-bank-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 15px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  border-left: 3px solid var(--color-primary);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  margin-top: 18px;
+}
+
+.tracking-bank-notice [data-lucide] {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  color: var(--color-primary);
+}
+
 .tracking-request-actions {
   display: flex;
   flex-wrap: wrap;

@@ -55,6 +55,7 @@ class GuestBloodRequestTests(unittest.TestCase):
             patch.dict(
                 os.environ,
                 {
+                    "LIFELINK_BASE_URLS": "",
                     "LIFELINK_BASE_URL": "http://192.168.1.25:5001",
                     "LIFELINK_API_SECRET": "test-lifelink-secret",
                 },
@@ -99,6 +100,65 @@ class GuestBloodRequestTests(unittest.TestCase):
         profile_request = urlopen.call_args_list[1].args[0]
         self.assertIsNone(profile_request.get_header("Authorization"))
 
+    def test_lifelink_lookup_queries_all_configured_base_urls(self):
+        def response(payload):
+            mocked_response = MagicMock()
+            mocked_response.__enter__.return_value = mocked_response
+            mocked_response.read.return_value = json.dumps(payload).encode("utf-8")
+            return mocked_response
+
+        def availability(name, units):
+            return {
+                "success": True,
+                "blood_group": "A+",
+                "city": "Mangaluru",
+                "total_available_units": units,
+                "blood_bank": {"name": name, "city": "Mangaluru"},
+            }
+
+        def profile(name, phone):
+            return {
+                "success": True,
+                "blood_bank": {"blood_bank_name": name, "phone": phone},
+            }
+        base_urls = [
+            "http://127.0.0.1:5001",
+            "http://127.0.0.1:5002",
+        ]
+
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "LIFELINK_BASE_URLS": ";".join(base_urls),
+                    "LIFELINK_BASE_URL": "http://127.0.0.1:5003",
+                },
+            ),
+            patch(
+                "app.urllib.request.urlopen",
+                side_effect=[
+                    response(availability("Bank One", 2)),
+                    response(profile("Bank One", "1111111111")),
+                    response(availability("Bank Two", 1)),
+                    response(profile("Bank Two", "2222222222")),
+                ],
+            ) as urlopen,
+        ):
+            matches = blood_bridge.lifelink_blood_bank_candidates(
+                "A+", "Mangaluru", 1
+            )
+
+        self.assertEqual([match["name"] for match in matches], ["Bank One", "Bank Two"])
+        self.assertEqual(
+            [call.args[0].full_url for call in urlopen.call_args_list],
+            [
+                "http://127.0.0.1:5001/api/v1/inventory/availability?blood_group=A%2B&city=Mangaluru",
+                "http://127.0.0.1:5001/api/v1/blood-bank/profile",
+                "http://127.0.0.1:5002/api/v1/inventory/availability?blood_group=A%2B&city=Mangaluru",
+                "http://127.0.0.1:5002/api/v1/blood-bank/profile",
+            ],
+        )
+
     def test_lifelink_uses_configured_production_service_without_a_secret(self):
         mocked_response = MagicMock()
         mocked_response.__enter__.return_value = mocked_response
@@ -108,6 +168,7 @@ class GuestBloodRequestTests(unittest.TestCase):
                 os.environ,
                 {
                     "LIFELINK_BASE_URL": "https://lifelink-blood-bank.onrender.com",
+                    "LIFELINK_BASE_URLS": "",
                     "LIFELINK_API_SECRET": "",
                 },
             ),
@@ -129,7 +190,11 @@ class GuestBloodRequestTests(unittest.TestCase):
     def test_lifelink_lookup_is_disabled_without_a_base_url(self):
         with patch.dict(
             os.environ,
-            {"LIFELINK_BASE_URL": "", "LIFELINK_API_SECRET": "unused-secret"},
+            {
+                "LIFELINK_BASE_URL": "",
+                "LIFELINK_BASE_URLS": "",
+                "LIFELINK_API_SECRET": "unused-secret",
+            },
         ):
             matches = blood_bridge.lifelink_blood_bank_candidates(
                 "O+", "Mangaluru", 2
@@ -1140,6 +1205,319 @@ class GuestBloodRequestTests(unittest.TestCase):
                 )
 
         self.assertEqual(response.status_code, 403)
+
+
+class KmcHospitalAssociationTests(unittest.TestCase):
+    """Tests for the KMC Hospital ↔ KMC Blood Bank association and prioritization."""
+
+    def setUp(self):
+        self.client = blood_bridge.app.test_client()
+
+    # ------------------------------------------------------------------ #
+    # Test 1: KMC Hospital selected – KMC Blood Bank appears first
+    # ------------------------------------------------------------------ #
+    def test_kmc_blood_bank_appears_first_when_kmc_hospital_selected(self):
+        """When KMC Hospital is selected and KMC Blood Bank has sufficient stock,
+        it must be the first result and carry an associated_hospital_name."""
+        kmc_match = {
+            "name": "kmcbloodbank",
+            "contact": "+91-824-2445858",
+            "blood_group": "B+",
+            "reported_units": 5,
+            "stock_is_recent": True,
+            "availability_confirmed": False,
+            "associated_hospital_name": blood_bridge.KMC_ASSOCIATED_HOSPITAL_LABEL,
+        }
+        other_match = {
+            "name": "City Blood Bank",
+            "contact": "9876543210",
+            "blood_group": "B+",
+            "reported_units": 3,
+            "stock_is_recent": True,
+            "availability_confirmed": False,
+            "associated_hospital_name": None,
+        }
+        # Simulate candidates returning KMC second; the route must re-sort it first.
+        candidates = [other_match, kmc_match]
+
+        kmc_hospital = SimpleNamespace(
+            hospital_id=1,
+            hospital_name="KMC Hospital",
+            city="Mangaluru",
+            address="Ambedkar Circle",
+            pincode="575001",
+            phone="0824 242 2271",
+            website=None,
+            locality="Ambedkar Circle",
+            verified=True,
+            is_active=True,
+            review_status="verified",
+        )
+        execute_result = MagicMock()
+        execute_result.scalar_one_or_none.return_value = SimpleNamespace(
+            email="attender@example.com",
+            challenge_id="verified-challenge",
+            verified_at=datetime.utcnow(),
+            expires_at=datetime.utcnow() + timedelta(minutes=5),
+            consumed_at=None,
+        )
+        payload = {
+            "patient_name": "Patient",
+            "patient_age": 34,
+            "patient_gender": "female",
+            "blood_group": "B+",
+            "units_required": 2,
+            "required_by": (date.today() + timedelta(days=1)).isoformat(),
+            "hospital_name": "KMC Hospital",
+            "hospital_address": "Ambedkar Circle",
+            "pincode": "575001",
+            "city": "Mangaluru",
+            "hospital_id": "1",
+            "attender_name": "Attender",
+            "attender_phone": "9876543210",
+            "attender_email": "attender@example.com",
+            "email_otp_challenge_id": "verified-challenge",
+        }
+        added = []
+        with (
+            blood_bridge.app.app_context(),
+            patch("app.consume_public_request_quota", return_value=(True, 900)),
+            patch("app.lifelink_blood_bank_candidates", return_value=[]),
+            patch("app.blood_bank_candidates_for_request", return_value=candidates),
+            patch("app.notify_eligible_donors", return_value=[]),
+            patch(
+                "app.email_matching_donors",
+                return_value={"status": "not_needed_blood_bank_stock", "sent": 0, "failed": 0},
+            ),
+            patch.object(blood_bridge.db.session, "get", return_value=kmc_hospital),
+            patch.object(blood_bridge.db.session, "add", side_effect=added.append),
+            patch.object(blood_bridge.db.session, "execute", return_value=execute_result),
+            patch.object(blood_bridge.db.session, "flush"),
+            patch.object(blood_bridge.db.session, "commit"),
+        ):
+            response = self.client.post("/api/blood-requests", json=payload)
+
+        self.assertEqual(response.status_code, 201)
+        matches = response.json["blood_bank_matches"]
+        self.assertGreater(len(matches), 0)
+        # KMC Blood Bank must be first
+        self.assertEqual(
+            matches[0]["associated_hospital_name"],
+            blood_bridge.KMC_ASSOCIATED_HOSPITAL_LABEL,
+        )
+        # Confirm it is the KMC bank, not the other one
+        self.assertEqual(matches[0]["name"], "kmcbloodbank")
+
+    # ------------------------------------------------------------------ #
+    # Test 2: KMC Blood Bank has zero / insufficient stock – not prioritised
+    # ------------------------------------------------------------------ #
+    def test_kmc_blood_bank_not_prioritised_when_insufficient_stock(self):
+        """When KMC Blood Bank has insufficient stock, it is excluded from results.
+        Other eligible banks appear without associated_hospital_name."""
+        other_match = {
+            "name": "City Blood Bank",
+            "contact": "9876543210",
+            "blood_group": "B+",
+            "reported_units": 4,
+            "stock_is_recent": True,
+            "availability_confirmed": False,
+            "associated_hospital_name": None,
+        }
+        kmc_hospital = SimpleNamespace(
+            hospital_id=1,
+            hospital_name="KMC Hospital",
+            city="Mangaluru",
+            address="Ambedkar Circle",
+            pincode="575001",
+            phone="0824 242 2271",
+            website=None,
+            locality="Ambedkar Circle",
+            verified=True,
+            is_active=True,
+            review_status="verified",
+        )
+        execute_result = MagicMock()
+        execute_result.scalar_one_or_none.return_value = SimpleNamespace(
+            email="attender@example.com",
+            challenge_id="verified-challenge",
+            verified_at=datetime.utcnow(),
+            expires_at=datetime.utcnow() + timedelta(minutes=5),
+            consumed_at=None,
+        )
+        payload = {
+            "patient_name": "Patient",
+            "patient_age": 34,
+            "patient_gender": "female",
+            "blood_group": "B+",
+            "units_required": 2,
+            "required_by": (date.today() + timedelta(days=1)).isoformat(),
+            "hospital_name": "KMC Hospital",
+            "hospital_address": "Ambedkar Circle",
+            "pincode": "575001",
+            "city": "Mangaluru",
+            "hospital_id": "1",
+            "attender_name": "Attender",
+            "attender_phone": "9876543210",
+            "attender_email": "attender@example.com",
+            "email_otp_challenge_id": "verified-challenge",
+        }
+        added = []
+        with (
+            blood_bridge.app.app_context(),
+            patch("app.consume_public_request_quota", return_value=(True, 900)),
+            patch("app.lifelink_blood_bank_candidates", return_value=[]),
+            # KMC Blood Bank absent because it cannot fulfil the request
+            patch("app.blood_bank_candidates_for_request", return_value=[other_match]),
+            patch("app.notify_eligible_donors", return_value=[]),
+            patch(
+                "app.email_matching_donors",
+                return_value={"status": "not_needed_blood_bank_stock", "sent": 0, "failed": 0},
+            ),
+            patch.object(blood_bridge.db.session, "get", return_value=kmc_hospital),
+            patch.object(blood_bridge.db.session, "add", side_effect=added.append),
+            patch.object(blood_bridge.db.session, "execute", return_value=execute_result),
+            patch.object(blood_bridge.db.session, "flush"),
+            patch.object(blood_bridge.db.session, "commit"),
+        ):
+            response = self.client.post("/api/blood-requests", json=payload)
+
+        self.assertEqual(response.status_code, 201)
+        matches = response.json["blood_bank_matches"]
+        self.assertEqual(len(matches), 1)
+        # Only the other bank is present; it must NOT have the KMC badge
+        self.assertIsNone(matches[0]["associated_hospital_name"])
+        self.assertEqual(matches[0]["name"], "City Blood Bank")
+
+    # ------------------------------------------------------------------ #
+    # Test 3: Different hospital – no KMC association badge in results
+    # ------------------------------------------------------------------ #
+    def test_no_kmc_badge_for_other_hospital(self):
+        """When a non-KMC hospital is selected, existing search behaviour is unchanged.
+        No associated_hospital_name is injected."""
+        other_match = {
+            "name": "City Blood Bank",
+            "contact": "9876543210",
+            "blood_group": "B+",
+            "reported_units": 4,
+            "stock_is_recent": True,
+            "availability_confirmed": False,
+            "associated_hospital_name": None,
+        }
+        non_kmc_hospital = SimpleNamespace(
+            hospital_id=99,
+            hospital_name="General Hospital",
+            city="Mangaluru",
+            address="MG Road",
+            pincode="575002",
+            phone="0824-1234567",
+            website=None,
+            locality="MG Road",
+            verified=True,
+            is_active=True,
+            review_status="verified",
+        )
+        execute_result = MagicMock()
+        execute_result.scalar_one_or_none.return_value = SimpleNamespace(
+            email="attender@example.com",
+            challenge_id="verified-challenge",
+            verified_at=datetime.utcnow(),
+            expires_at=datetime.utcnow() + timedelta(minutes=5),
+            consumed_at=None,
+        )
+        payload = {
+            "patient_name": "Patient",
+            "patient_age": 34,
+            "patient_gender": "female",
+            "blood_group": "B+",
+            "units_required": 2,
+            "required_by": (date.today() + timedelta(days=1)).isoformat(),
+            "hospital_name": "General Hospital",
+            "hospital_address": "MG Road",
+            "pincode": "575002",
+            "city": "Mangaluru",
+            "hospital_id": "99",
+            "attender_name": "Attender",
+            "attender_phone": "9876543210",
+            "attender_email": "attender@example.com",
+            "email_otp_challenge_id": "verified-challenge",
+        }
+        added = []
+        with (
+            blood_bridge.app.app_context(),
+            patch("app.consume_public_request_quota", return_value=(True, 900)),
+            patch("app.lifelink_blood_bank_candidates", return_value=[]),
+            patch("app.blood_bank_candidates_for_request", return_value=[other_match]),
+            patch("app.notify_eligible_donors", return_value=[]),
+            patch(
+                "app.email_matching_donors",
+                return_value={"status": "not_needed_blood_bank_stock", "sent": 0, "failed": 0},
+            ),
+            patch.object(blood_bridge.db.session, "get", return_value=non_kmc_hospital),
+            patch.object(blood_bridge.db.session, "add", side_effect=added.append),
+            patch.object(blood_bridge.db.session, "execute", return_value=execute_result),
+            patch.object(blood_bridge.db.session, "flush"),
+            patch.object(blood_bridge.db.session, "commit"),
+        ):
+            response = self.client.post("/api/blood-requests", json=payload)
+
+        self.assertEqual(response.status_code, 201)
+        matches = response.json["blood_bank_matches"]
+        self.assertEqual(len(matches), 1)
+        # No KMC badge for a different hospital
+        self.assertIsNone(matches[0].get("associated_hospital_name"))
+
+    # ------------------------------------------------------------------ #
+    # Test 4: KMC bank identified by email in blood_bank_candidates_for_request
+    # ------------------------------------------------------------------ #
+    def test_kmc_blood_bank_identified_by_email_in_local_candidates(self):
+        """blood_bank_candidates_for_request must include associated_hospital_name
+        for the KMC bank (matched by email) and None for all other banks."""
+        kmc_stock = SimpleNamespace(
+            blood_group="B+",
+            available_units=4,
+            last_updated=datetime.utcnow(),
+            blood_bank=SimpleNamespace(
+                blood_bank_name="kmcbloodbank",
+                address="Lighthouse Hill Road, Hampankatta",
+                city="Mangaluru",
+                pincode="575001",
+                contact_number="+91-824-2445858",
+                email=blood_bridge.KMC_BLOOD_BANK_EMAIL,
+                status="active",
+            ),
+        )
+        other_stock = SimpleNamespace(
+            blood_group="B+",
+            available_units=3,
+            last_updated=datetime.utcnow(),
+            blood_bank=SimpleNamespace(
+                blood_bank_name="City Blood Bank",
+                address="MG Road",
+                city="Mangaluru",
+                pincode="575002",
+                contact_number="9876543210",
+                email="city@example.com",
+                status="active",
+            ),
+        )
+        mock_query = MagicMock()
+        mock_query.filter.return_value = mock_query
+        mock_query.all.return_value = [kmc_stock, other_stock]
+
+        with (
+            blood_bridge.app.app_context(),
+            patch("app.bank_stock_query", return_value=mock_query),
+        ):
+            results = blood_bridge.blood_bank_candidates_for_request("B+", "mangaluru", 2)
+
+        self.assertEqual(len(results), 2)
+        kmc_result = next(r for r in results if r["name"] == "kmcbloodbank")
+        other_result = next(r for r in results if r["name"] == "City Blood Bank")
+        self.assertEqual(
+            kmc_result["associated_hospital_name"],
+            blood_bridge.KMC_ASSOCIATED_HOSPITAL_LABEL,
+        )
+        self.assertIsNone(other_result["associated_hospital_name"])
 
 
 if __name__ == "__main__":

@@ -62,13 +62,13 @@ python app.py
 
 Keep that PowerShell window open while using the app. The environment settings apply to that window only. Do not put database credentials in frontend files or commit them to source control.
 
-LifeLink integration is optional. Set `LIFELINK_BASE_URL` to enable it. When a requester submits a blood request, Blood Bridge calls the public `GET /api/v1/inventory/availability` endpoint with the request's blood group and city. If the reported stock meets the requested quantity, the bank is shown in the request result and donors are not notified. If it does not, eligible donors are notified by email. The public `GET /api/v1/blood-bank/profile` endpoint is used for bank contact details when available; a missing profile does not block a verified availability match. No API secret is sent. The availability response should include `success` and `total_available_units`.
+LifeLink integration is optional. Set `LIFELINK_BASE_URL` for one service, or set `LIFELINK_BASE_URLS` to a non-empty, semicolon-separated list of service base URLs to query multiple banks (for example, `http://127.0.0.1:5001;http://127.0.0.1:5002`). A non-empty `LIFELINK_BASE_URLS` takes precedence; when it is empty, the app falls back to `LIFELINK_BASE_URL`. When a requester submits a blood request, Blood Bridge calls each configured service's public `GET /api/v1/inventory/availability` endpoint with the request's blood group and city. Banks with enough reported stock are shown in the request result and donors are not notified; if no bank has enough stock, eligible donors are notified by email. The public `GET /api/v1/blood-bank/profile` endpoint is used for each bank's contact details when available; a missing profile does not block a verified availability match. No API secret is sent. The availability response should include `success` and `total_available_units`. Keep every configured service running and reachable; a failed inventory lookup prevents request submission rather than silently omitting that bank.
 
 For two computers on the same LAN, replace `192.168.1.25` with the LifeLink computer's LAN IP, configure LifeLink to listen on `0.0.0.0:5001`, and allow port 5001 through that computer's firewall. `127.0.0.1` only works when both apps run on the same computer. Use HTTPS or a trusted VPN when accessing contact details across a network; do not expose the development server directly to the public internet. Restart Flask after changing these environment variables.
 
 For the hosted Blood Bridge service, set `LIFELINK_BASE_URL=https://lifelink-blood-bank.onrender.com` in the Blood Bridge service's Render environment. No `LIFELINK_API_SECRET` is required for these read-only endpoints. Save the environment change and redeploy/restart Blood Bridge.
 
-For LifeLink running on the same computer, set `$env:LIFELINK_BASE_URL = "http://127.0.0.1:5001"` in the same PowerShell window before starting Blood Bridge. This setting is optional; the selected database connection settings are still required.
+For LifeLink services running on the same computer, set `$env:LIFELINK_BASE_URLS = "http://127.0.0.1:5001;http://127.0.0.1:5002"` in the same PowerShell window before starting Blood Bridge. Restart Flask after changing this setting. The integration setting is optional; the selected database connection settings are still required.
 
 On startup, Flask checks the selected database connection and verifies the database schema. If the check succeeds, open:
 
@@ -214,3 +214,5 @@ When an administrator adds a blood bank, only its identity, location, and contac
 - If you created the database using an older schema version, run `database\remove_demo_seed_data.sql` once in MySQL Workbench to remove only the four original sample blood banks and their stock.
 
 For TiDB, configure the connection variables above with your own endpoint and credentials. Do not commit credentials to the repository.
+$env:LIFELINK_BASE_URLS = "http://127.0.0.1:5001;http://127.0.0.1:5002"
+python app.py

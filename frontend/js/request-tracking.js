@@ -147,12 +147,16 @@ function renderTrackedRequests(requests) {
         ` : ''}
       </article>
     `).join('');
-    const canReraise = !['completed', 'cancelled'].includes(record.status) &&
+    // When a blood bank had stock at request time, donor raise/cancel actions
+    // are not applicable — the patient should contact the blood bank directly.
+    const fulfilledByBank = record.fulfillment_path === 'blood_bank';
+    const canReraise = !fulfilledByBank &&
+      !['completed', 'cancelled'].includes(record.status) &&
       Number(record.remaining_units) > 0;
     const hasAcceptedDonor = (record.accepted_donors || []).some(donor =>
       ['accepted', 'completed', 'not_eligible'].includes(donor.status)
     );
-    const canCancel = record.status === 'pending' && !hasAcceptedDonor;
+    const canCancel = !fulfilledByBank && record.status === 'pending' && !hasAcceptedDonor;
     const requestedUnits = Math.max(0, Number(record.units) || 0);
     const completedUnits = Math.max(0, Number(record.successful_units) || 0);
     const remainingUnits = Math.max(0, Number(record.remaining_units) || 0);
@@ -209,7 +213,12 @@ function renderTrackedRequests(requests) {
 
         ${donorSection}
 
-        ${(canReraise || canCancel) ? `
+        ${fulfilledByBank ? `
+          <div class="tracking-bank-notice">
+            <i data-lucide="building-2" aria-hidden="true"></i>
+            <span>Blood bank availability was found for this request. Please contact the blood bank directly.</span>
+          </div>
+        ` : (canReraise || canCancel) ? `
           <footer class="tracking-request-actions">
             ${canReraise ? `<button type="button" class="btn btn-primary tracking-reraise" data-request-id="${trackingEscape(record.id)}">Raise request again</button>` : ''}
             ${canCancel ? `<button type="button" class="btn btn-danger tracking-cancel" data-request-id="${trackingEscape(record.id)}">Cancel request</button>` : ''}

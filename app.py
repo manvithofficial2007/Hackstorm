@@ -118,6 +118,14 @@ HOSPITAL_CITY_VARIANTS = {
     "Shivamogga": ["Shivamogga", "Shimoga"],
 }
 MANGALURU_DIRECTORY_CITY = "Mangaluru"
+# KMC Hospital ↔ KMC Blood Bank association (Mangalore only).
+# The hospital name must match the hospitals table display name exactly.
+# The blood bank email is its unique stable identifier in the blood_banks table.
+# The LifeLink external blood bank ID identifies the same bank via the LifeLink API.
+KMC_HOSPITAL_NAME = "KMC Hospital"
+KMC_BLOOD_BANK_EMAIL = "bloodbank@kmchospital.ac.in"
+KMC_BLOOD_BANK_LIFELINK_ID = "kmc-hospital-mangalore-001"
+KMC_ASSOCIATED_HOSPITAL_LABEL = "KMC Hospital, Mangalore"
 HOSPITAL_SYNC_INTERVAL_SECONDS = int(
     os.getenv("HOSPITAL_SYNC_INTERVAL_SECONDS", str(7 * 24 * 60 * 60))
 )
@@ -390,6 +398,9 @@ class BloodRequest(db.Model):
     notes = db.Column(db.Text)
     urgency = db.Column(db.String(32), nullable=False, default="medium")
     request_status = db.Column(db.String(32), nullable=False, default="pending")
+    # 'blood_bank' when a blood bank had sufficient stock at request time;
+    # 'donors' when no stock was found and donors were notified instead.
+    fulfillment_path = db.Column(db.String(20), nullable=True)
     accepted_donor_id = db.Column(
         BigInteger, db.ForeignKey("donor_details.donor_id")
     )
@@ -1375,6 +1386,7 @@ def serialize_request(record, viewer_role=None, viewer_user_id=None):
             else None
         ),
         "purpose": getattr(record, "purpose", None),
+        "fulfillment_path": getattr(record, "fulfillment_path", None),
         "status": record.request_status,
         "date": record.created_at.date().isoformat() if record.created_at else None,
         "accepted_at": record.accepted_at.isoformat(timespec="seconds") + "Z"
@@ -2786,6 +2798,10 @@ def create_blood_request():
         email_challenge.consumed_at = now
         db.session.add(record)
         db.session.flush()
+        is_kmc_hospital_selected = (
+            selected_hospital is not None
+            and selected_hospital.hospital_name == KMC_HOSPITAL_NAME
+        )
         bank_matches = [
             bank
             for bank in blood_bank_candidates_for_request(
@@ -2794,6 +2810,20 @@ def create_blood_request():
             if bank.get("stock_is_recent")
         ]
         bank_matches.extend(lifelink_matches)
+        # Strip the associated_hospital_name badge from every result when the
+        # patient did NOT select KMC Hospital — the badge must only appear for
+        # KMC Hospital selections.
+        if not is_kmc_hospital_selected:
+            for bank in bank_matches:
+                bank["associated_hospital_name"] = None
+        else:
+            # KMC Hospital selected: sort KMC Blood Centre to the top.
+            bank_matches.sort(
+                key=lambda b: 0 if b.get("associated_hospital_name") else 1
+            )
+        # Persist which path fulfilled this request so the tracking page can
+        # hide Raise / Cancel when a blood bank already had stock.
+        record.fulfillment_path = "blood_bank" if bank_matches else "donors"
         if bank_matches:
             notified_donors = []
         else:
@@ -3169,7 +3199,9 @@ def public_hospitals():
     city_variants = HOSPITAL_CITY_VARIANTS.get(city, [city])
 
     try:
-        # Primary query: fully-verified hospitals (OSM-synced or manually verified).
+        # Only return hospitals that are verified and active.  All hospitals
+        # imported through the trusted CSV/OSM pipeline are auto-marked
+        # verified+active on import, so no secondary fallback is needed.
         hospitals = (
             Hospital.query.filter(
                 Hospital.city.in_(city_variants),
@@ -3180,19 +3212,6 @@ def public_hospitals():
             .order_by(Hospital.hospital_name.asc())
             .all()
         )
-
-        # Secondary query: CSV-imported hospitals that may not have been verified yet.
-        # We include any hospital whose city matches and that was imported from CSV
-        # (source='csv') OR any hospital that is simply present for that city.
-        # This ensures the 80 CSV-imported records are always visible.
-        if not hospitals:
-            hospitals = (
-                Hospital.query.filter(
-                    Hospital.city.in_(city_variants),
-                )
-                .order_by(Hospital.hospital_name.asc())
-                .all()
-            )
 
         # Try to get sync state for Mangaluru; for other cities it may not exist.
         try:
@@ -3230,9 +3249,9 @@ def public_hospital_detail(hospital_id):
         return jsonify(message="Hospital directory is temporarily unavailable."), 503
     if hospital is None:
         return jsonify(message="Hospital not found."), 404
-    # Allow CSV-imported hospitals (which may not be OSM-verified) to be fetched by ID.
-    # Only block hospitals that are explicitly deactivated via review_status='rejected'.
-    if hospital.review_status == "rejected":
+    # Only expose hospitals that are verified and active.  Deactivated hospitals
+    # must not be selectable by patients even if they know the ID.
+    if not hospital.verified or not hospital.is_active or hospital.review_status != "verified":
         return jsonify(message="Hospital not found."), 404
     return jsonify(serialize_hospital(hospital))
 
@@ -3886,10 +3905,7 @@ def admin_stats():
             ).count(),
             "blood_banks": registered_banks,
             "total_hospitals": Hospital.query.count(),
-            "verified_hospitals": Hospital.query.filter_by(verified=True).count(),
-            "pending_hospitals": Hospital.query.filter_by(
-                review_status="pending"
-            ).count(),
+            "active_hospitals": Hospital.query.filter_by(is_active=True).count(),
             "inactive_hospitals": Hospital.query.filter_by(is_active=False).count(),
             "hospitals_by_district": hospital_counts,
         }
@@ -4050,12 +4066,8 @@ def update_admin_hospital(hospital_id):
     }
     supplied_fields = editable_fields.intersection(data)
     action = str(data.get("action") or "").strip().lower()
-    if action not in {"", "verify", "reject", "activate", "deactivate"}:
+    if action not in {"", "activate", "deactivate"}:
         return jsonify(message="Choose a valid hospital action."), 400
-    if action == "activate" and (
-        not record.verified or record.review_status != "verified"
-    ):
-        return jsonify(message="Verify this hospital before activating it."), 409
     if not action and not supplied_fields:
         return jsonify(message="Provide hospital details or a review action."), 400
 
@@ -4086,14 +4098,11 @@ def update_admin_hospital(hospital_id):
         for field, value in fields.items():
             setattr(record, field, value)
 
-    if action == "verify":
+    if action == "activate":
+        # Ensure the record is marked verified when activated (safe for all
+        # imported hospitals which are auto-verified on import).
         record.verified = True
         record.review_status = "verified"
-    elif action == "reject":
-        record.verified = False
-        record.is_active = False
-        record.review_status = "rejected"
-    elif action == "activate":
         record.is_active = True
     elif action == "deactivate":
         record.is_active = False
@@ -4395,6 +4404,11 @@ def blood_bank_candidates_for_request(blood_group, city, required_units):
                 stock.last_updated and fresh_after <= stock.last_updated <= now
             ),
             "availability_confirmed": False,
+            "associated_hospital_name": (
+                KMC_ASSOCIATED_HOSPITAL_LABEL
+                if stock.blood_bank.email == KMC_BLOOD_BANK_EMAIL
+                else None
+            ),
         }
         for stock in rows
     ]
@@ -4404,11 +4418,26 @@ class LifeLinkApiError(RuntimeError):
     pass
 
 
-def lifelink_api_json(path, params=None):
-    configured_base_url = os.getenv("LIFELINK_BASE_URL", "").strip()
+def lifelink_base_urls():
+    configured_base_urls = os.getenv("LIFELINK_BASE_URLS", "").strip()
+    if not configured_base_urls:
+        configured_base_urls = os.getenv("LIFELINK_BASE_URL", "")
+    return [
+        base_url.strip()
+        for base_url in configured_base_urls.split(";")
+        if base_url.strip()
+    ]
+
+
+def lifelink_api_json(path, params=None, base_url=None):
+    if base_url is None:
+        base_urls = lifelink_base_urls()
+        configured_base_url = base_urls[0] if base_urls else ""
+    else:
+        configured_base_url = base_url.strip()
     if not configured_base_url:
         raise LifeLinkApiError(
-            "Set LIFELINK_BASE_URL in the backend environment."
+            "Set LIFELINK_BASE_URL or LIFELINK_BASE_URLS in the backend environment."
         )
     base_url = configured_base_url.rstrip("/")
 
@@ -4454,75 +4483,104 @@ def lifelink_api_json(path, params=None):
 
 
 def lifelink_blood_bank_candidates(blood_group, city, required_units):
-    base_url = os.getenv("LIFELINK_BASE_URL", "").strip()
-    if not base_url:
+    base_urls = lifelink_base_urls()
+    if not base_urls:
         return []
 
-    availability = lifelink_api_json(
-        "inventory/availability",
-        {"blood_group": blood_group, "city": city},
-    )
-    if availability.get("success") is not True:
-        raise LifeLinkApiError("LifeLink could not verify inventory availability.")
-
-    raw_units = availability.get("total_available_units")
-    if isinstance(raw_units, bool):
-        raise LifeLinkApiError("LifeLink returned an invalid stock quantity.")
-    try:
-        available_units = int(raw_units)
-    except (TypeError, ValueError) as error:
-        raise LifeLinkApiError("LifeLink returned an invalid stock quantity.") from error
-    if available_units < required_units:
-        return []
-
-    summary = availability.get("blood_bank") or {}
-    if not isinstance(summary, dict):
-        raise LifeLinkApiError("LifeLink returned invalid blood-bank details.")
-
-    profile = {}
-    try:
-        profile_payload = lifelink_api_json("blood-bank/profile")
-        if profile_payload.get("success") is False:
-            raise LifeLinkApiError("LifeLink could not return the blood-bank profile.")
-        profile = (
-            profile_payload.get("blood_bank")
-            or profile_payload.get("profile")
-            or profile_payload
+    matches = []
+    for base_url in base_urls:
+        availability = lifelink_api_json(
+            "inventory/availability",
+            {"blood_group": blood_group, "city": city},
+            base_url=base_url,
         )
-        if not isinstance(profile, dict):
-            raise LifeLinkApiError("LifeLink returned invalid blood-bank profile details.")
-    except LifeLinkApiError as error:
-        app.logger.warning("LifeLink profile lookup failed: %s", error)
+        if availability.get("success") is not True:
+            raise LifeLinkApiError("LifeLink could not verify inventory availability.")
+
+        raw_units = availability.get("total_available_units")
+        if isinstance(raw_units, bool):
+            raise LifeLinkApiError("LifeLink returned an invalid stock quantity.")
+        try:
+            available_units = int(raw_units)
+        except (TypeError, ValueError) as error:
+            raise LifeLinkApiError(
+                "LifeLink returned an invalid stock quantity."
+            ) from error
+        if available_units < required_units:
+            continue
+
+        summary = availability.get("blood_bank") or {}
+        if not isinstance(summary, dict):
+            raise LifeLinkApiError("LifeLink returned invalid blood-bank details.")
+
         profile = {}
+        try:
+            profile_payload = lifelink_api_json(
+                "blood-bank/profile", base_url=base_url
+            )
+            if profile_payload.get("success") is False:
+                raise LifeLinkApiError("LifeLink could not return the blood-bank profile.")
+            profile = (
+                profile_payload.get("blood_bank")
+                or profile_payload.get("profile")
+                or profile_payload
+            )
+            if not isinstance(profile, dict):
+                raise LifeLinkApiError(
+                    "LifeLink returned invalid blood-bank profile details."
+                )
+        except LifeLinkApiError as error:
+            app.logger.warning("LifeLink profile lookup failed: %s", error)
+            profile = {}
 
-    def profile_value(*keys):
-        for source in (profile, summary):
-            for key in keys:
-                value = source.get(key)
-                if value is not None and str(value).strip():
-                    return str(value).strip()
-        return ""
+        def profile_value(*keys):
+            for source in (profile, summary):
+                for key in keys:
+                    value = source.get(key)
+                    if value is not None and str(value).strip():
+                        return str(value).strip()
+            return ""
 
-    name = profile_value("name", "blood_bank_name") or "LifeLink Blood Bank"
-    contact = profile_value(
-        "contact_number", "phone_number", "phone", "contact"
-    )
+        name = profile_value("name", "blood_bank_name") or "LifeLink Blood Bank"
+        # Override the display name for the KMC bank regardless of what LifeLink returns.
+        if (
+            profile_value("blood_bank_id", "id") == KMC_BLOOD_BANK_LIFELINK_ID
+            or profile_value("email") == KMC_BLOOD_BANK_EMAIL
+        ):
+            name = "KMC Blood Centre"
+        contact = profile_value(
+            "contact_number", "phone_number", "phone", "contact"
+        )
 
-    return [
-        {
-            "name": name,
-            "address": profile_value("address", "full_address"),
-            "city": profile_value("city") or str(availability.get("city") or city),
-            "pincode": profile_value("pincode", "postal_code"),
-            "contact": contact,
-            "blood_group": str(availability.get("blood_group") or blood_group),
-            "reported_units": available_units,
-            "updated_at": availability.get("updated_at")
-            or availability.get("last_updated"),
-            "stock_is_recent": True,
-            "availability_confirmed": False,
-        }
-    ]
+        # Identify the KMC Blood Bank by its LifeLink external ID or by its registered
+        # email in the profile, so the association badge can be shown on the frontend.
+        lifelink_bank_id = profile_value("blood_bank_id", "id") or str(
+            (availability.get("blood_bank") or {}).get("blood_bank_id", "")
+        ).strip()
+        lifelink_bank_email = profile_value("email")
+        is_kmc = (
+            lifelink_bank_id == KMC_BLOOD_BANK_LIFELINK_ID
+            or lifelink_bank_email == KMC_BLOOD_BANK_EMAIL
+        )
+        matches.append(
+            {
+                "name": name,
+                "address": profile_value("address", "full_address"),
+                "city": profile_value("city")
+                or str(availability.get("city") or city),
+                "pincode": profile_value("pincode", "postal_code"),
+                "contact": contact,
+                "blood_group": str(availability.get("blood_group") or blood_group),
+                "reported_units": available_units,
+                "updated_at": availability.get("updated_at")
+                or availability.get("last_updated"),
+                "stock_is_recent": True,
+                "availability_confirmed": False,
+                "associated_hospital_name": KMC_ASSOCIATED_HOSPITAL_LABEL if is_kmc else None,
+            }
+        )
+
+    return matches
 
 
 @app.get("/api/blood-banks")

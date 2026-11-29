@@ -1839,12 +1839,13 @@ def send_email_messages(messages, request_id):
 
 def email_matching_donors(record, requester_user_id, recipient_user_ids=None):
     try:
+        city_variants = city_name_variants(record.city)
         donor_filters = [
             DonorDetails.blood_group == record.blood_group,
             DonorDetails.availability_status == "available",
             DonorDetails.verification_status == "accepted",
             User.account_status == "active",
-            db.func.lower(db.func.trim(User.city)) == record.city.strip().lower(),
+            db.func.lower(db.func.trim(User.city)).in_(city_variants),
             ~donor_has_active_accepted_request_filter(),
             ~DonorDetails.request_matches.any(
                 db.and_(
@@ -4588,10 +4589,11 @@ def bank_stock_query():
 
 
 def blood_bank_candidates_for_request(blood_group, city, required_units):
+    city_variants = city_name_variants(city)
     rows = (
         bank_stock_query()
         .filter(
-            db.func.lower(db.func.trim(BloodBank.city)) == city.strip().lower(),
+            db.func.lower(db.func.trim(BloodBank.city)).in_(city_variants),
             BloodBankStock.blood_group == blood_group,
             BloodBankStock.available_units >= required_units,
         )

@@ -2825,6 +2825,8 @@ def create_blood_request():
         # hide Raise / Cancel when a blood bank already had stock.
         record.fulfillment_path = "blood_bank" if bank_matches else "donors"
         if bank_matches:
+            # Blood bank has stock — mark the request as satisfied immediately.
+            record.request_status = "satisfied"
             notified_donors = []
         else:
             notified_donors = notify_eligible_donors(record)

@@ -152,9 +152,9 @@ class GuestBloodRequestTests(unittest.TestCase):
         self.assertEqual(
             [call.args[0].full_url for call in urlopen.call_args_list],
             [
-                "http://127.0.0.1:5001/api/v1/inventory/availability?blood_group=A%2B&city=Mangaluru",
+                "http://127.0.0.1:5001/api/v1/inventory/availability?blood_group=A%2B&city=Mangalore",
                 "http://127.0.0.1:5001/api/v1/blood-bank/profile",
-                "http://127.0.0.1:5002/api/v1/inventory/availability?blood_group=A%2B&city=Mangaluru",
+                "http://127.0.0.1:5002/api/v1/inventory/availability?blood_group=A%2B&city=Mangalore",
                 "http://127.0.0.1:5002/api/v1/blood-bank/profile",
             ],
         )

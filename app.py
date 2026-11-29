@@ -4669,16 +4669,28 @@ def lifelink_api_json(path, params=None, base_url=None):
     return payload
 
 
+# Map internal canonical city names to the display names used by LifeLink.
+# LifeLink registers its blood bank under "Mangalore", not "Mangaluru".
+_LIFELINK_CITY_MAP = {
+    "Mangaluru": "Mangalore",
+    "Bengaluru": "Bangalore",
+    "Mysuru": "Mysore",
+}
+
+
 def lifelink_blood_bank_candidates(blood_group, city, required_units):
     base_urls = lifelink_base_urls()
     if not base_urls:
         return []
 
+    # Translate canonical internal city name to the name LifeLink stores.
+    lifelink_city = _LIFELINK_CITY_MAP.get(city, city)
+
     matches = []
     for base_url in base_urls:
         availability = lifelink_api_json(
             "inventory/availability",
-            {"blood_group": blood_group, "city": city},
+            {"blood_group": blood_group, "city": lifelink_city},
             base_url=base_url,
         )
         if availability.get("success") is not True:

@@ -44,6 +44,21 @@ python app.py
 
 `DATABASE_URL` selects PostgreSQL and takes precedence over the MySQL environment variables. The app enables SSL for remote PostgreSQL connections and reports `postgresql` at `/api/health`. To switch back to MySQL in the same PowerShell window, remove `DATABASE_URL` and set the `MYSQL_*` variables shown below. Never commit database credentials.
 
+## Google Maps road distances
+
+The backend exposes `POST /api/road-distance` and uses the same server-side calculation in the existing `POST /api/blood-requests` flow. It calls Google Routes `computeRoutes` with `travelMode: DRIVE` and the field mask `routes.distanceMeters`; the API key is never sent to the browser. Results contain road distance only, displayed in kilometres to one decimal place. Route failures, missing coordinates, or a missing key display **Distance unavailable**.
+
+Obtain a [Google Maps Demo Key](https://developers.google.com/maps/demo-key), then set it in the same PowerShell window as the app:
+
+```powershell
+$env:GOOGLE_MAPS_API_KEY = "YOUR_MAPS_DEMO_KEY"
+python app.py
+```
+
+Google documents that the Maps Demo Key supports `computeRoutes` but not `computeRouteMatrix`; BloodBridge therefore requests each eligible bank's route individually. The demo key has daily quota limits. Road distances are cached by hospital, bank, and both coordinate pairs for 29 days, within Google's 30-day route-content caching limit. Coordinates missing from OSM-synchronized records can be looked up through OpenStreetMap Nominatim and saved; set `OSM_GEOCODER_USER_AGENT` to a descriptive contact-bearing user agent when deploying.
+
+Blood-bank coordinates and hospital associations can be set in the Admin dashboard. Mark a bank as physically inside only when that location is verified; association alone does not trigger the inside-hospital label. The app adds the needed blood-bank fields and cache tables at startup. The MySQL and Supabase schema scripts also include those fields and tables for new installations.
+
 ## Configure and run
 
 In the same PowerShell window where you will run Flask, set your MySQL connection details. Replace the password with the one configured for your MySQL account:

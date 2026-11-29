@@ -16,15 +16,24 @@ function showRequestAlert(message, type = 'danger') {
   alert.style.display = 'flex';
 }
 
-function renderBankMatches(banks) {
+function renderBankMatches(banks, selectedHospitalName) {
   const container = document.getElementById('bank-matches');
   if (!banks.length) {
     container.innerHTML = '';
     return;
   }
+  const hasGoogleRoadDistance = banks.some(bank =>
+    bank.distance_km !== null && bank.distance_km !== undefined
+  );
 
   container.innerHTML = `
+    ${selectedHospitalName
+      ? `<p class="request-bank-results__hospital">Selected Hospital: ${escapeHtml(selectedHospitalName)}</p>`
+      : ''}
     <h3 class="request-bank-results__heading">Matching blood-bank availability</h3>
+    ${hasGoogleRoadDistance
+      ? '<small class="request-bank-results__attribution" translate="no">Google Maps</small>'
+      : ''}
     ${banks.map(bank => {
       const location = [bank.address, bank.pincode, bank.city]
         .filter(Boolean)
@@ -33,17 +42,40 @@ function renderBankMatches(banks) {
       const associatedBadge = bank.associated_hospital_name
         ? `<span class="request-bank-match__badge">Associated Blood Bank</span>`
         : '';
+      const insideBadge = bank.inside_selected_hospital
+        ? `<span class="request-bank-match__badge">Inside selected hospital</span>`
+        : '';
+      const distance = bank.inside_selected_hospital
+        ? ''
+        : `<div class="request-bank-match__distance">${
+          bank.distance_km !== null &&
+          bank.distance_km !== undefined &&
+          Number.isFinite(Number(bank.distance_km))
+            ? `Distance: ${Number(bank.distance_km).toFixed(1)} km`
+            : 'Distance unavailable'
+        }</div>`;
+      const availability = [
+        bank.blood_group ? `Blood group: ${escapeHtml(bank.blood_group)}` : '',
+        bank.reported_units !== null &&
+        bank.reported_units !== undefined &&
+        Number.isFinite(Number(bank.reported_units))
+          ? `Available units: ${escapeHtml(bank.reported_units)}`
+          : '',
+      ].filter(Boolean).join(' · ');
       return `
       <article class="request-bank-match${bank.associated_hospital_name ? ' request-bank-match--associated' : ''}">
         <div class="request-bank-match__main">
           <div class="request-bank-match__name-row">
             <strong class="request-bank-match__name">${escapeHtml(bank.name)}</strong>
             ${associatedBadge}
+            ${insideBadge}
           </div>
           ${location ? `<div class="request-bank-match__location">${location}</div>` : ''}
           <div class="request-bank-match__phone">${bank.contact
             ? `Phone: ${escapeHtml(bank.contact)}`
             : 'Phone number not provided'}</div>
+          ${availability ? `<div class="request-bank-match__availability">${availability}</div>` : ''}
+          ${distance}
         </div>
         <div class="request-bank-match__actions">
           <span class="request-bank-match__status" role="status">Available</span>
@@ -494,7 +526,7 @@ async function submitGuestBloodRequest(event) {
   document.getElementById('track-request-link').style.display = donorCount > 0
     ? ''
     : 'none';
-  renderBankMatches(bankMatches);
+  renderBankMatches(bankMatches, payload.hospital_name);
   form.style.display = 'none';
   document.getElementById('request-success').style.display = 'block';
 }

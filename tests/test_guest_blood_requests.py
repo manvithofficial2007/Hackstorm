@@ -309,7 +309,14 @@ class GuestBloodRequestTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.json["fulfillment_path"], "blood_bank")
-        self.assertEqual(response.json["blood_bank_matches"], [lifelink_match])
+        self.assertEqual(
+            response.json["blood_bank_matches"][0]["name"],
+            lifelink_match["name"],
+        )
+        self.assertIsNone(response.json["blood_bank_matches"][0]["distance_km"])
+        self.assertFalse(
+            response.json["blood_bank_matches"][0]["inside_selected_hospital"]
+        )
         self.assertEqual(response.json["donor_notifications"], 0)
         notify_donors.assert_not_called()
 
@@ -1227,6 +1234,8 @@ class KmcHospitalAssociationTests(unittest.TestCase):
             "stock_is_recent": True,
             "availability_confirmed": False,
             "associated_hospital_name": blood_bridge.KMC_ASSOCIATED_HOSPITAL_LABEL,
+            "inside_hospital_premises": True,
+            "is_kmc_bank": True,
         }
         other_match = {
             "name": "City Blood Bank",
@@ -1237,7 +1246,7 @@ class KmcHospitalAssociationTests(unittest.TestCase):
             "availability_confirmed": False,
             "associated_hospital_name": None,
         }
-        # Simulate candidates returning KMC second; the route must re-sort it first.
+        # A verified in-premises KMC bank must rank ahead of external banks.
         candidates = [other_match, kmc_match]
 
         kmc_hospital = SimpleNamespace(

@@ -248,6 +248,18 @@ textarea.form-control {
   font-size: 17px;
 }
 
+.request-bank-results__attribution {
+  display: block;
+  margin-bottom: 8px;
+  font-family: Roboto, sans-serif;
+  color: #5e5e5e;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 400;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+
 .request-bank-match {
   display: flex;
   align-items: center;

@@ -112,6 +112,43 @@ class DonorVerificationTests(unittest.TestCase):
         )
         self.assertIn(registered_at, registration_cutoff.compile().params.values())
 
+    def test_my_requests_excludes_pending_matches_for_other_donors(self):
+        donor = SimpleNamespace(donor_id=20, verification_status="accepted")
+        user = SimpleNamespace(
+            user_id=2,
+            role="donor",
+            account_status="active",
+            donor=donor,
+        )
+        donor_query = MagicMock()
+        donor_query.filter_by.return_value.first.return_value = donor
+        request_query = MagicMock()
+        request_query.filter_by.return_value.all.return_value = []
+        request_query.join.return_value.filter.return_value.all.return_value = []
+
+        with (
+            blood_bridge.app.app_context(),
+            patch.object(blood_bridge.db.session, "get", return_value=user),
+            patch.object(blood_bridge.DonorDetails, "query", donor_query),
+            patch.object(blood_bridge.BloodRequest, "query", request_query),
+        ):
+            response = self.client.get(
+                "/api/blood-requests/mine?role=donor",
+                headers=self.auth_headers(self.donor_token),
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json, [])
+        match_filters = request_query.join.return_value.filter.call_args.args
+        compiled_filters = " ".join(
+            str(expression.compile(compile_kwargs={"literal_binds": True}))
+            for expression in match_filters
+        )
+        self.assertIn("blood_request_donors.response_status IN", compiled_filters)
+        self.assertIn("'accepted'", compiled_filters)
+        self.assertIn("'not_eligible'", compiled_filters)
+        self.assertIn("'not_donated'", compiled_filters)
+
     def test_startup_adds_missing_registration_columns_idempotently(self):
         inspector = MagicMock()
         inspector.get_columns.return_value = [{"name": "health_questionnaire"}]

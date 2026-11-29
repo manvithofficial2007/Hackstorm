@@ -3567,7 +3567,12 @@ def my_requests():
             records_by_id.update(
                 (record.request_id, record)
                 for record in BloodRequest.query.join(BloodRequestDonor)
-                .filter(BloodRequestDonor.donor_id == donor.donor_id)
+                .filter(
+                    BloodRequestDonor.donor_id == donor.donor_id,
+                    BloodRequestDonor.response_status.in_(
+                        ("accepted", "not_eligible", "not_donated")
+                    ),
+                )
                 .all()
             )
     if user.role == "admin":

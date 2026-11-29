@@ -649,11 +649,11 @@ async function loadDonationHistory(silent = false) {
 
   const donorRequests = result.data.filter(r =>
     ['accepted', 'completed', 'not_eligible', 'not_donated'].includes(
-      r.donor_status || r.status
+      r.donor_status
     )
   );
   const acceptedCount = donorRequests.filter(r =>
-    ['accepted', 'completed'].includes(r.donor_status || r.status)
+    ['accepted', 'completed'].includes(r.donor_status)
   ).length;
   const statAccepted = document.getElementById('stat-accepted-req');
   if (statAccepted) statAccepted.textContent = acceptedCount;

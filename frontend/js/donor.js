@@ -527,9 +527,9 @@ async function loadIncomingRequests(silent = false) {
     return;
   }
 
-  _incomingRequests = result.data.filter(request =>
-    (request.city || '').trim().toLowerCase() === _donorCity
-  );
+  // The incoming-requests API already filters by blood group, city variants,
+  // availability, eligibility, and active match status.
+  _incomingRequests = result.data;
   if (statPend) statPend.textContent = _incomingRequests.length;
 
   if (!_incomingRequests.length) {

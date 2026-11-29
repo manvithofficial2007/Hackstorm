@@ -629,6 +629,21 @@ async function pollHospitalSyncStatus() {
   }
 }
 
+async function backfillDonorMatches() {
+  const button = document.getElementById('backfill-matches-btn');
+  if (button) { button.disabled = true; button.textContent = 'Fixing…'; }
+  const result = await apiPost('/admin/blood-requests/backfill-donor-matches', {});
+  if (button) { button.disabled = false; button.textContent = 'Fix Missing Donor Matches'; }
+  if (!result.ok) {
+    showToast(result.data?.message || 'Could not backfill donor matches.', 'error');
+    return;
+  }
+  showToast(
+    `Done — ${result.data?.inserted ?? 0} match rows created, ${result.data?.skipped ?? 0} already existed.`,
+    'success'
+  );
+}
+
 async function importCsvHospitals() {
   const button = document.getElementById('import-csv-btn');
   if (button) {

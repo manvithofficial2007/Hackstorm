@@ -4370,6 +4370,75 @@ def admin_import_csv_hospitals():
     return jsonify(message="CSV hospital import complete.", summary=summary)
 
 
+@app.post("/api/admin/blood-requests/backfill-donor-matches")
+@roles_required("admin")
+def admin_backfill_donor_matches():
+    """Back-fill missing BloodRequestDonor rows for pending requests.
+
+    When a donor received a notification email but no BloodRequestDonor row
+    was created (due to a city-name mismatch bug that has since been fixed),
+    this endpoint creates the missing rows so the request appears on the
+    donor dashboard.
+    """
+    now = datetime.utcnow()
+    inserted = 0
+    skipped = 0
+    try:
+        pending_requests = BloodRequest.query.filter_by(
+            request_status="pending"
+        ).all()
+
+        for record in pending_requests:
+            eligible = eligible_donors_for_request(record)
+            existing_matches = BloodRequestDonor.query.filter_by(
+                request_id=record.request_id
+            ).all()
+            existing_donor_ids = {m.donor_id for m in existing_matches}
+            message = (
+                f"A {record.blood_group} blood request at {record.hospital_name} in "
+                f"{record.city} is required by "
+                f"{record.required_by.isoformat() if record.required_by else 'not specified'}."
+            )
+            for donor, user in eligible:
+                if donor.donor_id in existing_donor_ids:
+                    skipped += 1
+                    continue
+                match = BloodRequestDonor(
+                    request_id=record.request_id,
+                    donor_id=donor.donor_id,
+                    accepted_at=now,
+                    response_status="pending",
+                    notified_at=now,
+                )
+                db.session.add(match)
+                # Ensure a notification row exists too.
+                notification = Notification.query.filter_by(
+                    user_id=user.user_id,
+                    request_id=record.request_id,
+                    notification_type="blood_request",
+                ).first()
+                if notification is None:
+                    db.session.add(Notification(
+                        user_id=user.user_id,
+                        request_id=record.request_id,
+                        message=message,
+                        notification_type="blood_request",
+                    ))
+                inserted += 1
+
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Failed to backfill donor match rows")
+        return jsonify(message="Could not backfill donor matches."), 500
+
+    return jsonify(
+        message="Backfill complete.",
+        inserted=inserted,
+        skipped=skipped,
+    )
+
+
 @app.get("/api/medical-officer/stats")
 @roles_required("medical_officer")
 def medical_officer_stats():

@@ -1541,7 +1541,35 @@ def donor_has_active_accepted_request_filter():
     )
 
 
+def city_name_variants(city):
+    """Return all known spellings for a city (lowercase) for city-matching queries.
+
+    Blood Bridge uses a canonical internal spelling (e.g. "Mangaluru") while donors
+    may have registered using a different common spelling (e.g. "Mangalore").  Using
+    this helper everywhere city names are compared prevents missed matches.
+    """
+    canonical = HOSPITAL_CITY_ALIASES.get(str(city or "").strip().casefold(), "")
+    all_variants = HOSPITAL_CITY_VARIANTS.get(canonical, [canonical] if canonical else [])
+    # Always include the raw value itself so an unrecognised city still works.
+    raw = str(city or "").strip()
+    return list({v.casefold() for v in all_variants} | ({raw.casefold()} if raw else set()))
+
+
+def same_city(city_a, city_b):
+    """Return True when two city strings refer to the same city (alias-aware)."""
+    a = str(city_a or "").strip().casefold()
+    b = str(city_b or "").strip().casefold()
+    if a == b:
+        return True
+    canon_a = HOSPITAL_CITY_ALIASES.get(a)
+    canon_b = HOSPITAL_CITY_ALIASES.get(b)
+    if canon_a and canon_b:
+        return canon_a == canon_b
+    return False
+
+
 def eligible_donors_for_request(record, requester_user_id=None):
+    variants = city_name_variants(record.city)
     donors = (
         db.session.query(DonorDetails, User)
         .join(User, User.user_id == DonorDetails.user_id)
@@ -1550,7 +1578,7 @@ def eligible_donors_for_request(record, requester_user_id=None):
             DonorDetails.availability_status == "available",
             DonorDetails.verification_status == "accepted",
             User.account_status == "active",
-            db.func.lower(db.func.trim(User.city)) == record.city.strip().lower(),
+            db.func.lower(db.func.trim(User.city)).in_(variants),
             ~donor_has_active_accepted_request_filter(),
         )
         .all()
@@ -2374,13 +2402,14 @@ def donor_incoming_requests():
     ):
         return jsonify([])
 
+    donor_city_variants = city_name_variants(donor.user.city)
     records = (
         BloodRequest.query.filter_by(
             request_status="pending",
             blood_group=donor.blood_group,
         )
         .filter(BloodRequest.created_at > donor.created_at)
-        .filter(db.func.lower(db.func.trim(BloodRequest.city)) == donor_city)
+        .filter(db.func.lower(db.func.trim(BloodRequest.city)).in_(donor_city_variants))
         .filter(
             BloodRequest.donor_matches.any(
                 db.and_(
@@ -3540,10 +3569,7 @@ def respond_to_request(request_id):
         return jsonify(message="Blood request not found."), 404
     if record.request_status != "pending":
         return jsonify(message="This request is no longer available."), 409
-    if record.blood_group != donor.blood_group or (
-        (record.city or "").strip().lower()
-        != (donor.user.city or "").strip().lower()
-    ):
+    if record.blood_group != donor.blood_group or not same_city(record.city, donor.user.city):
         return jsonify(message="This request does not match your donor profile."), 403
 
     match = (
@@ -3599,7 +3625,7 @@ def accept_request(request_id):
         return jsonify(message="This request has already been filled or is unavailable."), 409
     if record.blood_group != donor.blood_group:
         return jsonify(message="This request does not match your blood group."), 403
-    if (record.city or "").strip().lower() != (donor.user.city or "").strip().lower():
+    if not same_city(record.city, donor.user.city):
         return jsonify(message="This request is only available to donors in the same city."), 403
 
     existing_matches = (

@@ -2409,7 +2409,6 @@ def donor_incoming_requests():
             request_status="pending",
             blood_group=donor.blood_group,
         )
-        .filter(BloodRequest.created_at > donor.created_at)
         .filter(db.func.lower(db.func.trim(BloodRequest.city)).in_(donor_city_variants))
         .filter(
             BloodRequest.donor_matches.any(

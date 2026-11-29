@@ -2388,6 +2388,43 @@ def donor_availability():
     return jsonify(message="Availability updated.", available=value, eligible=eligible)
 
 
+@app.get("/api/donors/debug-status")
+@roles_required("donor")
+def donor_debug_status():
+    """Temporary debug endpoint — shows why incoming requests may be hidden."""
+    user = current_user()
+    donor = DonorDetails.query.filter_by(user_id=user.user_id).first()
+    if donor is None:
+        return jsonify(message="Donor profile not found."), 404
+    city_variants = city_name_variants(donor.user.city)
+    pending_matches = BloodRequestDonor.query.filter_by(
+        donor_id=donor.donor_id,
+        response_status="pending",
+    ).all()
+    requests_info = []
+    for m in pending_matches:
+        req = db.session.get(BloodRequest, m.request_id)
+        requests_info.append({
+            "request_id": m.request_id,
+            "request_status": req.request_status if req else "NOT FOUND",
+            "request_city": req.city if req else None,
+            "request_blood_group": req.blood_group if req else None,
+            "completed_at": m.completed_at.isoformat() if m.completed_at else None,
+        })
+    return jsonify(
+        donor_id=donor.donor_id,
+        blood_group=donor.blood_group,
+        availability_status=donor.availability_status,
+        verification_status=donor.verification_status,
+        eligible=donor_is_eligible(donor),
+        city=donor.user.city,
+        city_variants=city_variants,
+        account_status=user.account_status,
+        pending_match_rows=len(pending_matches),
+        pending_matches=requests_info,
+    )
+
+
 @app.get("/api/donors/incoming-requests")
 @roles_required("donor")
 def donor_incoming_requests():

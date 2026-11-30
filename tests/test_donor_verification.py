@@ -288,7 +288,7 @@ class DonorVerificationTests(unittest.TestCase):
         self.assertEqual(request.get_header("Apikey"), "server-only-test-key")
         self.assertEqual(request.data, b"%PDF-1.4 document")
 
-    def test_application_document_upload_rejects_files_over_five_megabytes(self):
+    def test_application_document_upload_rejects_files_over_two_megabytes(self):
         oversized_pdf = b"%PDF-" + b"a" * blood_bridge.MAX_DOCUMENT_SIZE
         with blood_bridge.app.test_request_context(
             "/api/donors/register",
@@ -301,7 +301,7 @@ class DonorVerificationTests(unittest.TestCase):
                 ),
             },
         ):
-            with self.assertRaisesRegex(ValueError, "5 MB or smaller"):
+            with self.assertRaisesRegex(ValueError, "2 MB or smaller"):
                 blood_bridge.store_application_documents(required=True)
 
     def test_health_questionnaire_requires_all_answers(self):

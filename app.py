@@ -38,7 +38,7 @@ DONATION_INTERVAL_DAYS = int(os.getenv("DONATION_INTERVAL_DAYS", "90"))
 PRIVATE_UPLOAD_DIR = os.getenv(
     "PRIVATE_UPLOAD_DIR", os.path.join(BASE_DIR, "instance", "private_uploads")
 )
-MAX_DOCUMENT_SIZE = 5 * 1024 * 1024
+MAX_DOCUMENT_SIZE = 2 * 1024 * 1024
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
 SUPABASE_DOCUMENT_BUCKETS = {
@@ -1199,7 +1199,7 @@ def store_application_documents(required, previous=None):
         content = uploaded.stream.read(MAX_DOCUMENT_SIZE + 1)
         uploaded.stream.seek(0)
         if len(content) > MAX_DOCUMENT_SIZE:
-            raise ValueError("Each document must be 5 MB or smaller.")
+            raise ValueError("Each document must be 2 MB or smaller.")
         if not content.startswith(signature):
             raise ValueError("A document's file type does not match its contents.")
 

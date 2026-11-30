@@ -15,6 +15,36 @@ class GuestBloodRequestTests(unittest.TestCase):
     def setUp(self):
         self.client = blood_bridge.app.test_client()
 
+    def test_deduplicate_blood_bank_candidates_preserves_distinct_banks(self):
+        candidates = [
+            {
+                "name": "kmcbloodbank",
+                "city": "Mangaluru",
+                "associated_hospital_name": None,
+                "_dedupe_key": "kmc",
+            },
+            {
+                "name": "KMC Blood Centre",
+                "city": "Mangaluru",
+                "associated_hospital_name": "KMC Hospital",
+                "_dedupe_key": "kmc",
+            },
+            {
+                "name": "Canara Blood Bank",
+                "city": "Mangaluru",
+                "contact": "9876543210",
+                "_dedupe_key": "email:canara@example.com",
+            },
+        ]
+
+        matches = blood_bridge.deduplicate_blood_bank_candidates(candidates)
+
+        self.assertEqual(
+            [match["name"] for match in matches],
+            ["kmcbloodbank", "Canara Blood Bank"],
+        )
+        self.assertTrue(all("_dedupe_key" not in match for match in matches))
+
     def valid_payload(self):
         return {
             "patient_name": "Patient",

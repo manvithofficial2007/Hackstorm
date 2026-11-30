@@ -2926,6 +2926,7 @@ def create_blood_request():
             if bank.get("stock_is_recent")
         ]
         bank_matches.extend(lifelink_matches)
+        bank_matches = deduplicate_blood_bank_candidates(bank_matches)
         # Strip the associated_hospital_name badge from every result when the
         # patient did NOT select KMC Hospital — the badge must only appear for
         # KMC Hospital selections.
@@ -4853,12 +4854,46 @@ def blood_bank_candidates_for_request(blood_group, city, required_units):
             "availability_confirmed": False,
             "associated_hospital_name": (
                 KMC_ASSOCIATED_HOSPITAL_LABEL
-                if stock.blood_bank.email == KMC_BLOOD_BANK_EMAIL
+                if normalized_email(stock.blood_bank.email) == KMC_BLOOD_BANK_EMAIL
                 else None
+            ),
+            "_dedupe_key": (
+                "kmc"
+                if normalized_email(stock.blood_bank.email) == KMC_BLOOD_BANK_EMAIL
+                else (
+                    f"email:{normalized_email(stock.blood_bank.email)}"
+                    if normalized_email(stock.blood_bank.email)
+                    else None
+                )
             ),
         }
         for stock in rows
     ]
+
+
+def deduplicate_blood_bank_candidates(candidates):
+    unique = []
+    seen = set()
+    for candidate in candidates:
+        identity = candidate.get("_dedupe_key")
+        if not identity:
+            fields = tuple(
+                normalized_email(candidate.get(field))
+                for field in ("name", "address", "city", "contact")
+            )
+            identity = fields if any(fields) else None
+        if identity is not None and identity in seen:
+            continue
+        if identity is not None:
+            seen.add(identity)
+        unique.append(
+            {
+                key: value
+                for key, value in candidate.items()
+                if not key.startswith("_")
+            }
+        )
+    return unique
 
 
 class LifeLinkApiError(RuntimeError):
@@ -5016,7 +5051,7 @@ def lifelink_blood_bank_candidates(blood_group, city, required_units):
         lifelink_bank_id = profile_value("blood_bank_id", "id") or str(
             (availability.get("blood_bank") or {}).get("blood_bank_id", "")
         ).strip()
-        lifelink_bank_email = profile_value("email")
+        lifelink_bank_email = normalized_email(profile_value("email"))
         is_kmc = (
             lifelink_bank_id == KMC_BLOOD_BANK_LIFELINK_ID
             or lifelink_bank_email == KMC_BLOOD_BANK_EMAIL
@@ -5036,6 +5071,19 @@ def lifelink_blood_bank_candidates(blood_group, city, required_units):
                 "stock_is_recent": True,
                 "availability_confirmed": False,
                 "associated_hospital_name": KMC_ASSOCIATED_HOSPITAL_LABEL if is_kmc else None,
+                "_dedupe_key": (
+                    "kmc"
+                    if is_kmc
+                    else (
+                        f"email:{lifelink_bank_email}"
+                        if lifelink_bank_email
+                        else (
+                            f"id:{lifelink_bank_id}"
+                            if lifelink_bank_id
+                            else None
+                        )
+                    )
+                ),
             }
         )
 

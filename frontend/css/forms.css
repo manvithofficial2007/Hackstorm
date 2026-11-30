@@ -119,6 +119,14 @@ textarea.form-control {
   margin-top: 5px;
 }
 
+.password-requirements {
+  display: block;
+  margin: -10px 0 14px;
+  white-space: nowrap;
+  text-align: left;
+  line-height: 1.4;
+}
+
 
 /* ── Password field ───────────────────────────────────────── */
 .input-group {

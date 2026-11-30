@@ -248,11 +248,11 @@ async function apiGetTrackedRequests(token) {
   });
 }
 
-async function apiReraiseTrackedRequest(token, requestId, idempotencyKey) {
+async function apiReraiseTrackedRequest(token, requestId, donorId, idempotencyKey) {
   return apiFetch(`/request-tracking/requests/${requestId}/reraise`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ idempotency_key: idempotencyKey })
+    body: JSON.stringify({ idempotency_key: idempotencyKey, donor_id: donorId })
   });
 }
 

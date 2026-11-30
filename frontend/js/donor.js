@@ -132,7 +132,7 @@ async function initDonorRegisterForm() {
     ];
     const loggedIn = isLoggedIn();
     if (!loggedIn) {
-      checks.push(validateMinLength('dr-password', 8, 'Password'));
+      checks.push(validatePasswordPolicy('dr-password'));
       const password = document.getElementById('dr-password').value;
       const confirmPassword = document.getElementById('dr-confirm-password').value;
       if (password !== confirmPassword) {
@@ -257,7 +257,7 @@ async function handleDonorRegisterSubmit(e, isCorrection = false) {
   const password = document.getElementById('dr-password').value;
   const confirmPassword = document.getElementById('dr-confirm-password').value;
   const loggedIn = isLoggedIn();
-  if (!loggedIn) checks.push(validateMinLength('dr-password', 8, 'Password'));
+  if (!loggedIn) checks.push(validatePasswordPolicy('dr-password'));
   if (!loggedIn && password !== confirmPassword) {
     showFieldError('dr-confirm-password', 'Passwords do not match.');
     checks.push(false);
@@ -565,8 +565,6 @@ function renderIncomingCard(req) {
         <div class="request-info-row"><i data-lucide="hospital"></i> <strong>${escHtml(req.hospital)}</strong></div>
         <div class="request-info-row"><i data-lucide="map-pin"></i> City: <strong>${escHtml(req.city || '—')}</strong></div>
         <div class="request-info-row"><i data-lucide="calendar-days"></i> Required date: <strong>${escHtml(req.required_by || 'Not specified')}</strong></div>
-        <div class="request-info-row"><i data-lucide="droplet"></i> Units needed: <strong>${escHtml(req.units)}</strong></div>
-        <div class="request-info-row"><i data-lucide="circle-check"></i> Matched: <strong>${escHtml(req.matched_units || 0)} / ${escHtml(req.units)}</strong> · ${escHtml(req.remaining_units ?? req.units)} remaining</div>
       </div>
       <div class="request-card-footer">
         <div class="request-card-actions">

@@ -2096,10 +2096,16 @@ def register_donor():
         user is None and (not name or not email or not phone or not password)
     ):
         return jsonify(message="Name, email, phone, password and city are required."), 400
-    if user is None and len(password) < 8:
-        return jsonify(message="Password must be at least 8 characters long."), 400
     if not donor_age_is_valid(age):
         return jsonify(message="Donors must be older than 18 and younger than 65."), 400
+    if user is None and (
+        len(password) < 8
+        or not re.search(r"[0-9]", password)
+        or not re.search(r"[a-z]", password)
+    ):
+        return jsonify(
+            message="Password should be at least 8 characters including a number and a lowercase letter."
+        ), 400
     if blood_group not in valid_groups:
         return jsonify(message="Select a valid blood group."), 400
     if last_donation and last_donation > date.today():
@@ -3447,12 +3453,41 @@ def cancel_tracked_blood_request(request_id):
     )
 
 
+def release_reraise_donor(donor, released_request_id):
+    if donor is None:
+        return
+
+    has_another_active_acceptance = BloodRequestDonor.query.filter(
+        BloodRequestDonor.donor_id == donor.donor_id,
+        BloodRequestDonor.request_id != released_request_id,
+        BloodRequestDonor.response_status == "accepted",
+        BloodRequestDonor.completed_at.is_(None),
+    ).first() is not None
+    if has_another_active_acceptance:
+        return
+
+    donor.eligible_status = (
+        "eligible" if donor_is_eligible(donor) else "ineligible"
+    )
+    if donor.eligible_status == "eligible":
+        donor.availability_status = "available"
+    else:
+        donor.availability_status = "unavailable"
+
+
 @app.post("/api/request-tracking/requests/<int:request_id>/reraise")
 def reraise_tracked_blood_request(request_id):
     identity = request_tracking_identity()
     if identity is None:
         return jsonify(message="Verify your phone number to raise this request again."), 401
-    idempotency_key = str(json_body().get("idempotency_key") or "").strip()
+    body = json_body()
+    idempotency_key = str(body.get("idempotency_key") or "").strip()
+    try:
+        donor_id = int(body.get("donor_id") or 0)
+    except (TypeError, ValueError):
+        donor_id = 0
+    if donor_id < 1:
+        return jsonify(message="Select the donor to release."), 400
     if not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", idempotency_key):
         return jsonify(message="Refresh the page and try raising the request again."), 400
 
@@ -3512,7 +3547,33 @@ def reraise_tracked_blood_request(request_id):
         notification_count=0,
     )
     db.session.add(reraised)
-    record.request_status = "pending"
+
+    selected_match = next(
+        (
+            match
+            for match in existing_matches
+            if match.donor_id == donor_id
+            and match.response_status == "accepted"
+            and match.completed_at is None
+        ),
+        None,
+    )
+    if selected_match is None:
+        return jsonify(message="This donor has no active acceptance for the request."), 409
+
+    selected_match.response_status = "not_donated"
+    release_reraise_donor(selected_match.donor, record.request_id)
+
+    if record.accepted_donor_id == donor_id:
+        record.accepted_donor_id = None
+        record.accepted_at = None
+    other_accepted_match = any(
+        match.donor_id != donor_id
+        and match.response_status == "accepted"
+        and match.completed_at is None
+        for match in existing_matches
+    )
+    record.request_status = "accepted" if other_accepted_match else "pending"
     try:
         notified_donors = notify_eligible_donors(record)
         reraised.notification_count = len(notified_donors)

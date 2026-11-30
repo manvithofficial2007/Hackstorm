@@ -241,6 +241,12 @@
           <label for="dr-last-donation">Last donation date <span class="required" id="last-donation-req">*</span></label>
           <input class="form-control" type="date" id="dr-last-donation" />
           <span class="field-error" id="dr-last-donation-error"></span>
+          <div class="form-group" id="donation-certificate-group" style="display:none; margin-top:14px;">
+            <label for="dr-donation-certificate">Previous donation certificate <span style="font-weight:400;">(optional)</span></label>
+            <input class="form-control" type="file" id="dr-donation-certificate"
+              accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" />
+            <span class="field-hint" id="donation-certificate-hint">PDF, JPG, JPEG, or PNG; up to 5 MB.</span>
+          </div>
           <div class="eligibility-banner" id="eligibility-warning">
             <span><i data-lucide="triangle-alert" aria-hidden="true"></i></span>
             <span><strong>Reminder:</strong> Wait at least 90 days after whole-blood donation and confirm eligibility with medical staff.</span>

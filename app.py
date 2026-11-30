@@ -38,15 +38,16 @@ DONATION_INTERVAL_DAYS = int(os.getenv("DONATION_INTERVAL_DAYS", "90"))
 PRIVATE_UPLOAD_DIR = os.getenv(
     "PRIVATE_UPLOAD_DIR", os.path.join(BASE_DIR, "instance", "private_uploads")
 )
-MAX_DOCUMENT_SIZE = 2 * 1024 * 1024
+MAX_DOCUMENT_SIZE = 5 * 1024 * 1024
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
 SUPABASE_DOCUMENT_BUCKETS = {
     "identity_document": "identity-proofs",
     "medical_certificate": "medical-certificates",
+    "donation_certificate": "donation-certificates",
 }
 SUPABASE_STORAGE_REFERENCE = re.compile(
-    r"supabase://(identity-proofs|medical-certificates)/"
+    r"supabase://(identity-proofs|medical-certificates|donation-certificates)/"
     r"([a-f0-9]{48}\.(?:pdf|jpg|jpeg|png))"
 )
 if bool(SUPABASE_URL) != bool(SUPABASE_SERVICE_ROLE_KEY):
@@ -213,7 +214,7 @@ app.config.update(
     SECRET_KEY=os.getenv("SECRET_KEY") or os.urandom(32),
     JWT_SECRET_KEY=os.getenv("JWT_SECRET_KEY") or os.urandom(32),
     JWT_ACCESS_TOKEN_EXPIRES=timedelta(hours=6),
-    MAX_CONTENT_LENGTH=2 * MAX_DOCUMENT_SIZE + 1024 * 1024,
+    MAX_CONTENT_LENGTH=3 * MAX_DOCUMENT_SIZE + 1024 * 1024,
 )
 
 db = SQLAlchemy(app)
@@ -276,6 +277,7 @@ class DonorDetails(db.Model):
     identity_document_type = db.Column(db.String(32))
     identity_document_path = db.Column(db.String(255))
     medical_certificate_path = db.Column(db.String(255))
+    donation_certificate_path = db.Column(db.String(255))
     donor_consent_version = db.Column(db.String(32))
     donor_consent_at = db.Column(db.DateTime)
     availability_status = db.Column(
@@ -850,6 +852,7 @@ def database_startup_check():
             "identity_document_type": "VARCHAR(32) NULL",
             "identity_document_path": "VARCHAR(255) NULL",
             "medical_certificate_path": "VARCHAR(255) NULL",
+            "donation_certificate_path": "VARCHAR(255) NULL",
             "donor_consent_version": "VARCHAR(32) NULL",
             "donor_consent_at": f"{datetime_type} NULL",
             "application_submitted_at": (
@@ -875,6 +878,7 @@ def database_startup_check():
         "identity_document_type",
         "identity_document_path",
         "medical_certificate_path",
+        "donation_certificate_path",
         "donor_consent_version",
         "donor_consent_at",
         "application_submitted_at",
@@ -1174,10 +1178,14 @@ def store_application_documents(required, previous=None):
     previous = previous or {}
     stored = {}
     pending_files = []
-    for field in ("identity_document", "medical_certificate"):
+    for field in (
+        "identity_document",
+        "medical_certificate",
+        "donation_certificate",
+    ):
         uploaded = request.files.get(field)
         if uploaded is None or not uploaded.filename:
-            if required and not previous.get(field):
+            if required and field in {"identity_document", "medical_certificate"} and not previous.get(field):
                 raise ValueError(
                     "Upload both an identity proof and a medical certificate."
                 )
@@ -1191,7 +1199,7 @@ def store_application_documents(required, previous=None):
         content = uploaded.stream.read(MAX_DOCUMENT_SIZE + 1)
         uploaded.stream.seek(0)
         if len(content) > MAX_DOCUMENT_SIZE:
-            raise ValueError("Each document must be 2 MB or smaller.")
+            raise ValueError("Each document must be 5 MB or smaller.")
         if not content.startswith(signature):
             raise ValueError("A document's file type does not match its contents.")
 
@@ -2194,6 +2202,7 @@ def register_donor():
         identity_document_type=identity_document_type,
         identity_document_path=documents["identity_document"],
         medical_certificate_path=documents["medical_certificate"],
+        donation_certificate_path=documents.get("donation_certificate"),
         donor_consent_version=DONOR_CONSENT_VERSION,
         donor_consent_at=datetime.utcnow(),
         availability_status="available" if form_boolean(data.get("available")) else "unavailable",
@@ -2252,6 +2261,7 @@ def donor_application():
         else None,
         has_identity_document=bool(donor.identity_document_path),
         has_medical_certificate=bool(donor.medical_certificate_path),
+        has_donation_certificate=bool(donor.donation_certificate_path),
     )
 
 
@@ -2317,6 +2327,7 @@ def resubmit_donor_application():
             previous={
                 "identity_document": donor.identity_document_path,
                 "medical_certificate": donor.medical_certificate_path,
+                "donation_certificate": donor.donation_certificate_path,
             },
         )
     except ValueError as error:
@@ -2328,6 +2339,7 @@ def resubmit_donor_application():
     old_paths = {
         donor.identity_document_path,
         donor.medical_certificate_path,
+        donor.donation_certificate_path,
     }
     donor.age = age
     donor.date_of_birth = date_of_birth
@@ -2337,6 +2349,7 @@ def resubmit_donor_application():
     donor.identity_document_type = identity_document_type
     donor.identity_document_path = documents["identity_document"]
     donor.medical_certificate_path = documents["medical_certificate"]
+    donor.donation_certificate_path = documents.get("donation_certificate")
     donor.donor_consent_version = DONOR_CONSENT_VERSION
     donor.donor_consent_at = datetime.utcnow()
     donor.verification_status = "pending"
@@ -2367,6 +2380,7 @@ def resubmit_donor_application():
         and previous not in {
             donor.identity_document_path,
             donor.medical_certificate_path,
+            donor.donation_certificate_path,
         }
     ]
     discard_private_files(replaced_paths)
@@ -4677,6 +4691,7 @@ def medical_officer_application_document(donor_id, document_type):
     field_by_type = {
         "identity": ("identity_document_path", "identity_document"),
         "medical-certificate": ("medical_certificate_path", "medical_certificate"),
+        "donation-certificate": ("donation_certificate_path", "donation_certificate"),
     }
     document = field_by_type.get(document_type)
     if document is None:

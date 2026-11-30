@@ -68,6 +68,12 @@ async function initDonorRegisterForm() {
     document.getElementById('dr-last-donation').required = !!application.last_donation;
     document.getElementById('last-donation-req').style.display =
       application.last_donation ? 'inline' : 'none';
+    const certificateGroup = document.getElementById('donation-certificate-group');
+    if (certificateGroup) certificateGroup.style.display = application.last_donation ? '' : 'none';
+    if (application.has_donation_certificate) {
+      document.getElementById('donation-certificate-hint').textContent =
+        'A saved donation certificate is on file; select a new file to replace it.';
+    }
     const answers = application.health_questionnaire || {};
     const questionnaireFields = {
       medical_conditions: 'dr-medical-conditions',
@@ -103,6 +109,8 @@ async function initDonorRegisterForm() {
   const lastDonGroup    = document.getElementById('last-donation-group');
   const lastDonInput    = document.getElementById('dr-last-donation');
   const lastDonReq      = document.getElementById('last-donation-req');
+  const certificateGroup = document.getElementById('donation-certificate-group');
+  const certificateInput = document.getElementById('dr-donation-certificate');
   const eligWarn        = document.getElementById('eligibility-warning');
   const ageBlockBanner  = document.getElementById('age-block-banner');
   const submitBtn       = document.getElementById('dr-submit-btn');
@@ -193,6 +201,8 @@ async function initDonorRegisterForm() {
       if (lastDonInput) lastDonInput.required = !isFirst;
       if (lastDonReq)   lastDonReq.style.display = isFirst ? 'none' : 'inline';
       if (lastDonInput) lastDonInput.value = '';
+      if (certificateGroup) certificateGroup.style.display = 'none';
+      if (certificateInput) certificateInput.value = '';
       if (eligWarn)     eligWarn.classList.remove('show');
       clearFieldError('dr-last-donation');
     });
@@ -201,6 +211,10 @@ async function initDonorRegisterForm() {
   // Eligibility warning (90-day interval)
   if (lastDonInput) {
     lastDonInput.addEventListener('change', () => {
+      if (certificateGroup) {
+        certificateGroup.style.display = lastDonInput.value ? '' : 'none';
+        if (!lastDonInput.value && certificateInput) certificateInput.value = '';
+      }
       const lastDate = new Date(lastDonInput.value);
       if (isNaN(lastDate)) { eligWarn?.classList.remove('show'); return; }
       const daysSince = (new Date() - lastDate) / (1000 * 60 * 60 * 24);
@@ -321,6 +335,7 @@ async function handleDonorRegisterSubmit(e, isCorrection = false) {
   for (const [field, inputId] of [
     ['identity_document', 'dr-identity-document'],
     ['medical_certificate', 'dr-medical-certificate'],
+    ['donation_certificate', 'dr-donation-certificate'],
   ]) {
     const file = document.getElementById(inputId).files[0];
     if (file) payload.append(field, file);

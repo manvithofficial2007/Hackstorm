@@ -923,8 +923,37 @@ class GuestBloodRequestTests(unittest.TestCase):
                 )
 
         self.assertEqual(response.status_code, 409)
-        self.assertEqual(record.request_status, "accepted")
+        self.assertEqual(record.request_status, "pending")
         commit.assert_not_called()
+
+    def test_requester_donor_email_is_excluded_from_notifications(self):
+        requester_donor = SimpleNamespace(donor_id=7)
+        requester_user = SimpleNamespace(
+            user_id=7,
+            email="manvithofficial2007@gmail.com",
+        )
+        other_donor = SimpleNamespace(donor_id=8)
+        other_user = SimpleNamespace(
+            user_id=8,
+            email="other-donor@example.com",
+        )
+        query_result = MagicMock()
+        query_result.join.return_value.filter.return_value.all.return_value = [
+            (requester_donor, requester_user),
+            (other_donor, other_user),
+        ]
+        record = SimpleNamespace(city="Mangaluru", blood_group="O+")
+        with blood_bridge.app.app_context():
+            with (
+                patch.object(blood_bridge.db.session, "query", return_value=query_result),
+                patch("app.donor_is_eligible", return_value=True),
+            ):
+                eligible = blood_bridge.eligible_donors_for_request(
+                    record,
+                    requester_email="ManvithOfficial2007@gmail.com",
+                )
+
+        self.assertEqual(eligible, [(other_donor, other_user)])
 
     def test_reraise_releases_donor_only_when_no_other_active_request_acceptance_exists(self):
         donor = SimpleNamespace(

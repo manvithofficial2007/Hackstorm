@@ -1568,8 +1568,13 @@ def same_city(city_a, city_b):
     return False
 
 
-def eligible_donors_for_request(record, requester_user_id=None):
+def eligible_donors_for_request(
+    record,
+    requester_user_id=None,
+    requester_email=None,
+):
     variants = city_name_variants(record.city)
+    requester_email = normalized_email(requester_email)
     donors = (
         db.session.query(DonorDetails, User)
         .join(User, User.user_id == DonorDetails.user_id)
@@ -1589,6 +1594,12 @@ def eligible_donors_for_request(record, requester_user_id=None):
             for donor, user in donors
             if user.user_id != requester_user_id
         ]
+    if requester_email:
+        donors = [
+            (donor, user)
+            for donor, user in donors
+            if normalized_email(user.email) != requester_email
+        ]
     return [
         (donor, user)
         for donor, user in donors
@@ -1596,8 +1607,16 @@ def eligible_donors_for_request(record, requester_user_id=None):
     ]
 
 
-def notify_eligible_donors(record, requester_user_id=None):
-    eligible_donors = eligible_donors_for_request(record, requester_user_id)
+def notify_eligible_donors(
+    record,
+    requester_user_id=None,
+    requester_email=None,
+):
+    eligible_donors = eligible_donors_for_request(
+        record,
+        requester_user_id=requester_user_id,
+        requester_email=requester_email,
+    )
     existing_matches = (
         BloodRequestDonor.query.filter_by(request_id=record.request_id)
         .with_for_update()
@@ -1837,7 +1856,12 @@ def send_email_messages(messages, request_id):
     return {"status": status, "sent": sent, "failed": failed}
 
 
-def email_matching_donors(record, requester_user_id, recipient_user_ids=None):
+def email_matching_donors(
+    record,
+    requester_user_id,
+    recipient_user_ids=None,
+    requester_email=None,
+):
     try:
         city_variants = city_name_variants(record.city)
         donor_filters = [
@@ -1867,6 +1891,11 @@ def email_matching_donors(record, requester_user_id, recipient_user_ids=None):
         ]
         if requester_user_id is not None:
             donor_filters.append(User.user_id != requester_user_id)
+        if requester_email:
+            donor_filters.append(
+                db.func.lower(db.func.trim(User.email))
+                != normalized_email(requester_email)
+            )
         if recipient_user_ids is not None:
             donor_filters.append(User.user_id.in_(recipient_user_ids))
         query = (
@@ -2902,7 +2931,10 @@ def create_blood_request():
             record.request_status = "satisfied"
             notified_donors = []
         else:
-            notified_donors = notify_eligible_donors(record)
+            notified_donors = notify_eligible_donors(
+                record,
+                requester_email=attender_email,
+            )
         db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
@@ -2919,6 +2951,7 @@ def create_blood_request():
             record,
             None,
             [recipient.user_id for _, recipient in notified_donors],
+            requester_email=attender_email,
         )
     return jsonify(
         message="Blood request created successfully.",
@@ -3575,7 +3608,11 @@ def reraise_tracked_blood_request(request_id):
     )
     record.request_status = "accepted" if other_accepted_match else "pending"
     try:
-        notified_donors = notify_eligible_donors(record)
+        requester_email = getattr(record, "attender_email", None)
+        notified_donors = notify_eligible_donors(
+            record,
+            requester_email=requester_email,
+        )
         reraised.notification_count = len(notified_donors)
         db.session.commit()
     except SQLAlchemyError:
@@ -3585,7 +3622,10 @@ def reraise_tracked_blood_request(request_id):
 
     if notified_donors:
         email_matching_donors(
-            record, None, [user.user_id for _, user in notified_donors]
+            record,
+            None,
+            [user.user_id for _, user in notified_donors],
+            requester_email=requester_email,
         )
     return jsonify(
         message="Your request has been raised again.",
@@ -4456,7 +4496,11 @@ def admin_backfill_donor_matches():
         ).all()
 
         for record in pending_requests:
-            eligible = eligible_donors_for_request(record)
+            requester_email = getattr(record, "attender_email", None)
+            eligible = eligible_donors_for_request(
+                record,
+                requester_email=requester_email,
+            )
             existing_matches = BloodRequestDonor.query.filter_by(
                 request_id=record.request_id
             ).all()

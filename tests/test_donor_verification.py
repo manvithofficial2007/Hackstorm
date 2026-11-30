@@ -173,6 +173,42 @@ class DonorVerificationTests(unittest.TestCase):
         self.assertIn("ALTER TABLE donor_details", statement)
         self.assertIn("identity_document_type", statement)
 
+    def test_application_payload_reports_donation_certificate(self):
+        donor = SimpleNamespace(
+            donor_id=7,
+            blood_group="O+",
+            verification_status="pending",
+            application_submitted_at=None,
+            verification_remarks=None,
+            identity_document_path="supabase://identity-proofs/a.pdf",
+            medical_certificate_path="supabase://medical-certificates/b.pdf",
+            donation_certificate_path="supabase://donation-certificates/c.pdf",
+            age=25,
+            date_of_birth=None,
+            last_donation_date=None,
+            availability_status="available",
+            health_questionnaire={},
+            identity_document_type="aadhaar",
+            donor_consent_version="",
+            donor_consent_at=None,
+        )
+        user = SimpleNamespace(
+            full_name="Donor",
+            email="donor@example.com",
+            phone_number="1234567890",
+            gender="male",
+            address="Address",
+            city="Mangaluru",
+        )
+        donor.user = user
+        with blood_bridge.app.app_context():
+            application = blood_bridge.serialize_donor_application(
+                donor,
+                include_details=True,
+            )
+
+        self.assertTrue(application["has_donation_certificate"])
+
     def test_application_document_uploads_are_private_and_validated(self):
         with tempfile.TemporaryDirectory() as upload_dir:
             with patch.object(blood_bridge, "PRIVATE_UPLOAD_DIR", upload_dir):

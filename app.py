@@ -4617,6 +4617,7 @@ def serialize_donor_application(donor, include_details=True):
             else None,
             has_identity_document=bool(donor.identity_document_path),
             has_medical_certificate=bool(donor.medical_certificate_path),
+            has_donation_certificate=bool(donor.donation_certificate_path),
         )
     return application
 

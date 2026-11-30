@@ -119,17 +119,6 @@ textarea.form-control {
   margin-top: 5px;
 }
 
-.password-hint {
-  display: grid;
-  gap: 2px;
-  line-height: 1.45;
-}
-
-.password-hint strong {
-  color: var(--color-text);
-  font-weight: 700;
-  margin-bottom: 1px;
-}
 
 /* ── Password field ───────────────────────────────────────── */
 .input-group {

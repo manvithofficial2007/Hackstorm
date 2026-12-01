@@ -15,6 +15,36 @@ class GuestBloodRequestTests(unittest.TestCase):
     def setUp(self):
         self.client = blood_bridge.app.test_client()
 
+    def test_deduplicate_blood_bank_candidates_preserves_distinct_banks(self):
+        candidates = [
+            {
+                "name": "kmcbloodbank",
+                "city": "Mangaluru",
+                "associated_hospital_name": None,
+                "_dedupe_key": "kmc",
+            },
+            {
+                "name": "KMC Blood Centre",
+                "city": "Mangaluru",
+                "associated_hospital_name": "KMC Hospital",
+                "_dedupe_key": "kmc",
+            },
+            {
+                "name": "Canara Blood Bank",
+                "city": "Mangaluru",
+                "contact": "9876543210",
+                "_dedupe_key": "email:canara@example.com",
+            },
+        ]
+
+        matches = blood_bridge.deduplicate_blood_bank_candidates(candidates)
+
+        self.assertEqual(
+            [match["name"] for match in matches],
+            ["kmcbloodbank", "Canara Blood Bank"],
+        )
+        self.assertTrue(all("_dedupe_key" not in match for match in matches))
+
     def valid_payload(self):
         return {
             "patient_name": "Patient",
@@ -933,6 +963,57 @@ class GuestBloodRequestTests(unittest.TestCase):
         self.assertEqual(record.request_status, "pending")
         commit.assert_not_called()
 
+    def test_requester_donor_email_is_excluded_from_notifications(self):
+        requester_donor = SimpleNamespace(donor_id=7)
+        requester_user = SimpleNamespace(
+            user_id=7,
+            email="manvithofficial2007@gmail.com",
+        )
+        other_donor = SimpleNamespace(donor_id=8)
+        other_user = SimpleNamespace(
+            user_id=8,
+            email="other-donor@example.com",
+        )
+        query_result = MagicMock()
+        query_result.join.return_value.filter.return_value.all.return_value = [
+            (requester_donor, requester_user),
+            (other_donor, other_user),
+        ]
+        record = SimpleNamespace(city="Mangaluru", blood_group="O+")
+        with blood_bridge.app.app_context():
+            with (
+                patch.object(blood_bridge.db.session, "query", return_value=query_result),
+                patch("app.donor_is_eligible", return_value=True),
+            ):
+                eligible = blood_bridge.eligible_donors_for_request(
+                    record,
+                    requester_email="ManvithOfficial2007@gmail.com",
+                )
+
+        self.assertEqual(eligible, [(other_donor, other_user)])
+
+    def test_reraise_releases_donor_only_when_no_other_active_request_acceptance_exists(self):
+        donor = SimpleNamespace(
+            donor_id=7,
+            last_donation_date=None,
+            age=25,
+            eligible_status="eligible",
+            availability_status="unavailable",
+        )
+        match_query = MagicMock()
+        match_query.filter.return_value.first.return_value = SimpleNamespace(
+            request_id=42,
+            response_status="accepted",
+        )
+        with blood_bridge.app.app_context():
+            with (
+                patch.object(blood_bridge.BloodRequestDonor, "query", match_query),
+                patch("app.donor_is_eligible", return_value=True),
+            ):
+                blood_bridge.release_reraise_donor(donor, released_request_id=41)
+
+        self.assertEqual(donor.availability_status, "unavailable")
+
     def test_requester_can_reraise_an_active_request(self):
         with blood_bridge.app.app_context():
             token = blood_bridge.URLSafeTimedSerializer(
@@ -946,23 +1027,46 @@ class GuestBloodRequestTests(unittest.TestCase):
             request_status="accepted",
             required_units=2,
             donor_matches=[],
+            accepted_donor_id=7,
+            accepted_at=datetime(2026, 1, 1),
         )
         reraise_query = MagicMock()
         reraise_query.filter_by.return_value.first.return_value = None
         reraise_query.filter_by.return_value.order_by.return_value.first.return_value = (
             None
         )
+        donor = SimpleNamespace(
+            donor_id=7,
+            last_donation_date=None,
+            age=25,
+            eligible_status="eligible",
+            availability_status="available",
+        )
+        released_match = SimpleNamespace(
+            donor_id=7,
+            response_status="accepted",
+            completed_at=None,
+            donor=donor,
+        )
+        sibling_match = SimpleNamespace(
+            donor_id=8,
+            response_status="accepted",
+            completed_at=None,
+            donor=SimpleNamespace(donor_id=8),
+        )
         match_query = MagicMock()
         match_query.filter_by.return_value.with_for_update.return_value.all.return_value = (
-            []
+            [released_match, sibling_match]
         )
-        donor, user = SimpleNamespace(), SimpleNamespace(user_id=12)
+        match_query.filter.return_value.first.return_value = None
+        user = SimpleNamespace(user_id=12)
         added = []
         with blood_bridge.app.app_context():
             with (
                 patch("app.tracked_blood_request", return_value=record),
                 patch.object(blood_bridge.BloodRequestReraise, "query", reraise_query),
                 patch.object(blood_bridge.BloodRequestDonor, "query", match_query),
+                patch("app.donor_is_eligible", return_value=True),
                 patch(
                     "app.notify_eligible_donors", return_value=[(donor, user)]
                 ),
@@ -973,7 +1077,10 @@ class GuestBloodRequestTests(unittest.TestCase):
             ):
                 response = self.client.post(
                     "/api/request-tracking/requests/41/reraise",
-                    json={"idempotency_key": "client-generated-key-123456"},
+                    json={
+                        "idempotency_key": "client-generated-key-123456",
+                        "donor_id": 7,
+                    },
                     headers={"Authorization": f"Bearer {token}"},
                 )
 
@@ -981,7 +1088,12 @@ class GuestBloodRequestTests(unittest.TestCase):
         self.assertEqual(response.json["notification_count"], 1)
         self.assertIsNone(added[0].requester_user_id)
         self.assertEqual(added[0].notification_count, 1)
-        self.assertEqual(record.request_status, "pending")
+        self.assertEqual(record.request_status, "accepted")
+        self.assertEqual(released_match.response_status, "not_donated")
+        self.assertIsNone(record.accepted_donor_id)
+        self.assertIsNone(record.accepted_at)
+        self.assertEqual(donor.availability_status, "available")
+        self.assertEqual(sibling_match.response_status, "accepted")
 
     def test_guest_request_rejects_honeypot_submission(self):
         payload = self.valid_payload()

@@ -47,9 +47,10 @@ SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
 SUPABASE_DOCUMENT_BUCKETS = {
     "identity_document": "identity-proofs",
     "medical_certificate": "medical-certificates",
+    "donation_certificate": "donation-certificates",
 }
 SUPABASE_STORAGE_REFERENCE = re.compile(
-    r"supabase://(identity-proofs|medical-certificates)/"
+    r"supabase://(identity-proofs|medical-certificates|donation-certificates)/"
     r"([a-f0-9]{48}\.(?:pdf|jpg|jpeg|png))"
 )
 if bool(SUPABASE_URL) != bool(SUPABASE_SERVICE_ROLE_KEY):
@@ -223,7 +224,7 @@ app.config.update(
     SECRET_KEY=os.getenv("SECRET_KEY") or os.urandom(32),
     JWT_SECRET_KEY=os.getenv("JWT_SECRET_KEY") or os.urandom(32),
     JWT_ACCESS_TOKEN_EXPIRES=timedelta(hours=6),
-    MAX_CONTENT_LENGTH=2 * MAX_DOCUMENT_SIZE + 1024 * 1024,
+    MAX_CONTENT_LENGTH=3 * MAX_DOCUMENT_SIZE + 1024 * 1024,
 )
 
 db = SQLAlchemy(app)
@@ -286,6 +287,7 @@ class DonorDetails(db.Model):
     identity_document_type = db.Column(db.String(32))
     identity_document_path = db.Column(db.String(255))
     medical_certificate_path = db.Column(db.String(255))
+    donation_certificate_path = db.Column(db.String(255))
     donor_consent_version = db.Column(db.String(32))
     donor_consent_at = db.Column(db.DateTime)
     availability_status = db.Column(
@@ -929,6 +931,7 @@ def database_startup_check():
             "identity_document_type": "VARCHAR(32) NULL",
             "identity_document_path": "VARCHAR(255) NULL",
             "medical_certificate_path": "VARCHAR(255) NULL",
+            "donation_certificate_path": "VARCHAR(255) NULL",
             "donor_consent_version": "VARCHAR(32) NULL",
             "donor_consent_at": f"{datetime_type} NULL",
             "application_submitted_at": (
@@ -954,6 +957,7 @@ def database_startup_check():
         "identity_document_type",
         "identity_document_path",
         "medical_certificate_path",
+        "donation_certificate_path",
         "donor_consent_version",
         "donor_consent_at",
         "application_submitted_at",
@@ -1253,10 +1257,14 @@ def store_application_documents(required, previous=None):
     previous = previous or {}
     stored = {}
     pending_files = []
-    for field in ("identity_document", "medical_certificate"):
+    for field in (
+        "identity_document",
+        "medical_certificate",
+        "donation_certificate",
+    ):
         uploaded = request.files.get(field)
         if uploaded is None or not uploaded.filename:
-            if required and not previous.get(field):
+            if required and field in {"identity_document", "medical_certificate"} and not previous.get(field):
                 raise ValueError(
                     "Upload both an identity proof and a medical certificate."
                 )
@@ -1653,8 +1661,13 @@ def same_city(city_a, city_b):
     return False
 
 
-def eligible_donors_for_request(record, requester_user_id=None):
+def eligible_donors_for_request(
+    record,
+    requester_user_id=None,
+    requester_email=None,
+):
     variants = city_name_variants(record.city)
+    requester_email = normalized_email(requester_email)
     donors = (
         db.session.query(DonorDetails, User)
         .join(User, User.user_id == DonorDetails.user_id)
@@ -1674,6 +1687,12 @@ def eligible_donors_for_request(record, requester_user_id=None):
             for donor, user in donors
             if user.user_id != requester_user_id
         ]
+    if requester_email:
+        donors = [
+            (donor, user)
+            for donor, user in donors
+            if normalized_email(user.email) != requester_email
+        ]
     return [
         (donor, user)
         for donor, user in donors
@@ -1681,8 +1700,16 @@ def eligible_donors_for_request(record, requester_user_id=None):
     ]
 
 
-def notify_eligible_donors(record, requester_user_id=None):
-    eligible_donors = eligible_donors_for_request(record, requester_user_id)
+def notify_eligible_donors(
+    record,
+    requester_user_id=None,
+    requester_email=None,
+):
+    eligible_donors = eligible_donors_for_request(
+        record,
+        requester_user_id=requester_user_id,
+        requester_email=requester_email,
+    )
     existing_matches = (
         BloodRequestDonor.query.filter_by(request_id=record.request_id)
         .with_for_update()
@@ -1922,7 +1949,12 @@ def send_email_messages(messages, request_id):
     return {"status": status, "sent": sent, "failed": failed}
 
 
-def email_matching_donors(record, requester_user_id, recipient_user_ids=None):
+def email_matching_donors(
+    record,
+    requester_user_id,
+    recipient_user_ids=None,
+    requester_email=None,
+):
     try:
         city_variants = city_name_variants(record.city)
         donor_filters = [
@@ -1952,6 +1984,11 @@ def email_matching_donors(record, requester_user_id, recipient_user_ids=None):
         ]
         if requester_user_id is not None:
             donor_filters.append(User.user_id != requester_user_id)
+        if requester_email:
+            donor_filters.append(
+                db.func.lower(db.func.trim(User.email))
+                != normalized_email(requester_email)
+            )
         if recipient_user_ids is not None:
             donor_filters.append(User.user_id.in_(recipient_user_ids))
         query = (
@@ -2181,10 +2218,16 @@ def register_donor():
         user is None and (not name or not email or not phone or not password)
     ):
         return jsonify(message="Name, email, phone, password and city are required."), 400
-    if user is None and len(password) < 8:
-        return jsonify(message="Password must be at least 8 characters long."), 400
     if not donor_age_is_valid(age):
         return jsonify(message="Donors must be older than 18 and younger than 65."), 400
+    if user is None and (
+        len(password) < 8
+        or not re.search(r"[0-9]", password)
+        or not re.search(r"[a-z]", password)
+    ):
+        return jsonify(
+            message="Password should be at least 8 characters including a number and a lowercase letter."
+        ), 400
     if blood_group not in valid_groups:
         return jsonify(message="Select a valid blood group."), 400
     if last_donation and last_donation > date.today():
@@ -2244,6 +2287,7 @@ def register_donor():
         identity_document_type=identity_document_type,
         identity_document_path=documents["identity_document"],
         medical_certificate_path=documents["medical_certificate"],
+        donation_certificate_path=documents.get("donation_certificate"),
         donor_consent_version=DONOR_CONSENT_VERSION,
         donor_consent_at=datetime.utcnow(),
         availability_status="available" if form_boolean(data.get("available")) else "unavailable",
@@ -2302,6 +2346,7 @@ def donor_application():
         else None,
         has_identity_document=bool(donor.identity_document_path),
         has_medical_certificate=bool(donor.medical_certificate_path),
+        has_donation_certificate=bool(donor.donation_certificate_path),
     )
 
 
@@ -2367,6 +2412,7 @@ def resubmit_donor_application():
             previous={
                 "identity_document": donor.identity_document_path,
                 "medical_certificate": donor.medical_certificate_path,
+                "donation_certificate": donor.donation_certificate_path,
             },
         )
     except ValueError as error:
@@ -2378,6 +2424,7 @@ def resubmit_donor_application():
     old_paths = {
         donor.identity_document_path,
         donor.medical_certificate_path,
+        donor.donation_certificate_path,
     }
     donor.age = age
     donor.date_of_birth = date_of_birth
@@ -2387,6 +2434,7 @@ def resubmit_donor_application():
     donor.identity_document_type = identity_document_type
     donor.identity_document_path = documents["identity_document"]
     donor.medical_certificate_path = documents["medical_certificate"]
+    donor.donation_certificate_path = documents.get("donation_certificate")
     donor.donor_consent_version = DONOR_CONSENT_VERSION
     donor.donor_consent_at = datetime.utcnow()
     donor.verification_status = "pending"
@@ -2417,6 +2465,7 @@ def resubmit_donor_application():
         and previous not in {
             donor.identity_document_path,
             donor.medical_certificate_path,
+            donor.donation_certificate_path,
         }
     ]
     discard_private_files(replaced_paths)
@@ -2471,6 +2520,43 @@ def donor_availability():
     donor.availability_status = "available" if value else "unavailable"
     db.session.commit()
     return jsonify(message="Availability updated.", available=value, eligible=eligible)
+
+
+@app.get("/api/donors/debug-status")
+@roles_required("donor")
+def donor_debug_status():
+    """Temporary debug endpoint — shows why incoming requests may be hidden."""
+    user = current_user()
+    donor = DonorDetails.query.filter_by(user_id=user.user_id).first()
+    if donor is None:
+        return jsonify(message="Donor profile not found."), 404
+    city_variants = city_name_variants(donor.user.city)
+    pending_matches = BloodRequestDonor.query.filter_by(
+        donor_id=donor.donor_id,
+        response_status="pending",
+    ).all()
+    requests_info = []
+    for m in pending_matches:
+        req = db.session.get(BloodRequest, m.request_id)
+        requests_info.append({
+            "request_id": m.request_id,
+            "request_status": req.request_status if req else "NOT FOUND",
+            "request_city": req.city if req else None,
+            "request_blood_group": req.blood_group if req else None,
+            "completed_at": m.completed_at.isoformat() if m.completed_at else None,
+        })
+    return jsonify(
+        donor_id=donor.donor_id,
+        blood_group=donor.blood_group,
+        availability_status=donor.availability_status,
+        verification_status=donor.verification_status,
+        eligible=donor_is_eligible(donor),
+        city=donor.user.city,
+        city_variants=city_variants,
+        account_status=user.account_status,
+        pending_match_rows=len(pending_matches),
+        pending_matches=requests_info,
+    )
 
 
 @app.get("/api/donors/incoming-requests")
@@ -2899,6 +2985,7 @@ def create_blood_request():
             if bank.get("stock_is_recent")
         ]
         bank_matches.extend(lifelink_matches)
+        bank_matches = deduplicate_blood_bank_candidates(bank_matches)
         bank_matches = rank_blood_bank_candidates(
             bank_matches, selected_hospital
         )
@@ -2940,7 +3027,10 @@ def create_blood_request():
             record.request_status = "satisfied"
             notified_donors = []
         else:
-            notified_donors = notify_eligible_donors(record)
+            notified_donors = notify_eligible_donors(
+                record,
+                requester_email=attender_email,
+            )
         db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
@@ -2957,6 +3047,7 @@ def create_blood_request():
             record,
             None,
             [recipient.user_id for _, recipient in notified_donors],
+            requester_email=attender_email,
         )
     return jsonify(
         message="Blood request created successfully.",
@@ -3603,12 +3694,41 @@ def cancel_tracked_blood_request(request_id):
     )
 
 
+def release_reraise_donor(donor, released_request_id):
+    if donor is None:
+        return
+
+    has_another_active_acceptance = BloodRequestDonor.query.filter(
+        BloodRequestDonor.donor_id == donor.donor_id,
+        BloodRequestDonor.request_id != released_request_id,
+        BloodRequestDonor.response_status == "accepted",
+        BloodRequestDonor.completed_at.is_(None),
+    ).first() is not None
+    if has_another_active_acceptance:
+        return
+
+    donor.eligible_status = (
+        "eligible" if donor_is_eligible(donor) else "ineligible"
+    )
+    if donor.eligible_status == "eligible":
+        donor.availability_status = "available"
+    else:
+        donor.availability_status = "unavailable"
+
+
 @app.post("/api/request-tracking/requests/<int:request_id>/reraise")
 def reraise_tracked_blood_request(request_id):
     identity = request_tracking_identity()
     if identity is None:
         return jsonify(message="Verify your phone number to raise this request again."), 401
-    idempotency_key = str(json_body().get("idempotency_key") or "").strip()
+    body = json_body()
+    idempotency_key = str(body.get("idempotency_key") or "").strip()
+    try:
+        donor_id = int(body.get("donor_id") or 0)
+    except (TypeError, ValueError):
+        donor_id = 0
+    if donor_id < 1:
+        return jsonify(message="Select the donor to release."), 400
     if not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", idempotency_key):
         return jsonify(message="Refresh the page and try raising the request again."), 400
 
@@ -3668,9 +3788,39 @@ def reraise_tracked_blood_request(request_id):
         notification_count=0,
     )
     db.session.add(reraised)
-    record.request_status = "pending"
+
+    selected_match = next(
+        (
+            match
+            for match in existing_matches
+            if match.donor_id == donor_id
+            and match.response_status == "accepted"
+            and match.completed_at is None
+        ),
+        None,
+    )
+    if selected_match is None:
+        return jsonify(message="This donor has no active acceptance for the request."), 409
+
+    selected_match.response_status = "not_donated"
+    release_reraise_donor(selected_match.donor, record.request_id)
+
+    if record.accepted_donor_id == donor_id:
+        record.accepted_donor_id = None
+        record.accepted_at = None
+    other_accepted_match = any(
+        match.donor_id != donor_id
+        and match.response_status == "accepted"
+        and match.completed_at is None
+        for match in existing_matches
+    )
+    record.request_status = "accepted" if other_accepted_match else "pending"
     try:
-        notified_donors = notify_eligible_donors(record)
+        requester_email = getattr(record, "attender_email", None)
+        notified_donors = notify_eligible_donors(
+            record,
+            requester_email=requester_email,
+        )
         reraised.notification_count = len(notified_donors)
         db.session.commit()
     except SQLAlchemyError:
@@ -3680,7 +3830,10 @@ def reraise_tracked_blood_request(request_id):
 
     if notified_donors:
         email_matching_donors(
-            record, None, [user.user_id for _, user in notified_donors]
+            record,
+            None,
+            [user.user_id for _, user in notified_donors],
+            requester_email=requester_email,
         )
     return jsonify(
         message="Your request has been raised again.",
@@ -3723,7 +3876,12 @@ def my_requests():
             records_by_id.update(
                 (record.request_id, record)
                 for record in BloodRequest.query.join(BloodRequestDonor)
-                .filter(BloodRequestDonor.donor_id == donor.donor_id)
+                .filter(
+                    BloodRequestDonor.donor_id == donor.donor_id,
+                    BloodRequestDonor.response_status.in_(
+                        ("accepted", "not_eligible", "not_donated")
+                    ),
+                )
                 .all()
             )
     if user.role == "admin":
@@ -4527,6 +4685,79 @@ def admin_import_csv_hospitals():
     return jsonify(message="CSV hospital import complete.", summary=summary)
 
 
+@app.post("/api/admin/blood-requests/backfill-donor-matches")
+@roles_required("admin")
+def admin_backfill_donor_matches():
+    """Back-fill missing BloodRequestDonor rows for pending requests.
+
+    When a donor received a notification email but no BloodRequestDonor row
+    was created (due to a city-name mismatch bug that has since been fixed),
+    this endpoint creates the missing rows so the request appears on the
+    donor dashboard.
+    """
+    now = datetime.utcnow()
+    inserted = 0
+    skipped = 0
+    try:
+        pending_requests = BloodRequest.query.filter_by(
+            request_status="pending"
+        ).all()
+
+        for record in pending_requests:
+            requester_email = getattr(record, "attender_email", None)
+            eligible = eligible_donors_for_request(
+                record,
+                requester_email=requester_email,
+            )
+            existing_matches = BloodRequestDonor.query.filter_by(
+                request_id=record.request_id
+            ).all()
+            existing_donor_ids = {m.donor_id for m in existing_matches}
+            message = (
+                f"A {record.blood_group} blood request at {record.hospital_name} in "
+                f"{record.city} is required by "
+                f"{record.required_by.isoformat() if record.required_by else 'not specified'}."
+            )
+            for donor, user in eligible:
+                if donor.donor_id in existing_donor_ids:
+                    skipped += 1
+                    continue
+                match = BloodRequestDonor(
+                    request_id=record.request_id,
+                    donor_id=donor.donor_id,
+                    accepted_at=now,
+                    response_status="pending",
+                    notified_at=now,
+                )
+                db.session.add(match)
+                # Ensure a notification row exists too.
+                notification = Notification.query.filter_by(
+                    user_id=user.user_id,
+                    request_id=record.request_id,
+                    notification_type="blood_request",
+                ).first()
+                if notification is None:
+                    db.session.add(Notification(
+                        user_id=user.user_id,
+                        request_id=record.request_id,
+                        message=message,
+                        notification_type="blood_request",
+                    ))
+                inserted += 1
+
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Failed to backfill donor match rows")
+        return jsonify(message="Could not backfill donor matches."), 500
+
+    return jsonify(
+        message="Backfill complete.",
+        inserted=inserted,
+        skipped=skipped,
+    )
+
+
 @app.get("/api/medical-officer/stats")
 @roles_required("medical_officer")
 def medical_officer_stats():
@@ -4580,6 +4811,7 @@ def serialize_donor_application(donor, include_details=True):
             else None,
             has_identity_document=bool(donor.identity_document_path),
             has_medical_certificate=bool(donor.medical_certificate_path),
+            has_donation_certificate=bool(donor.donation_certificate_path),
         )
     return application
 
@@ -4654,6 +4886,7 @@ def medical_officer_application_document(donor_id, document_type):
     field_by_type = {
         "identity": ("identity_document_path", "identity_document"),
         "medical-certificate": ("medical_certificate_path", "medical_certificate"),
+        "donation-certificate": ("donation_certificate_path", "donation_certificate"),
     }
     document = field_by_type.get(document_type)
     if document is None:
@@ -5150,7 +5383,7 @@ def blood_bank_candidates_for_request(blood_group, city, required_units):
             "availability_confirmed": False,
             "associated_hospital_name": (
                 KMC_ASSOCIATED_HOSPITAL_LABEL
-                if stock.blood_bank.email == KMC_BLOOD_BANK_EMAIL
+                if normalized_email(stock.blood_bank.email) == KMC_BLOOD_BANK_EMAIL
                 else None
             ),
             "bank_key": "bloodbank:"
@@ -5171,9 +5404,43 @@ def blood_bank_candidates_for_request(blood_group, city, required_units):
                 getattr(stock.blood_bank, "inside_hospital_premises", False)
             ),
             "is_kmc_bank": stock.blood_bank.email == KMC_BLOOD_BANK_EMAIL,
+            "_dedupe_key": (
+                "kmc"
+                if normalized_email(stock.blood_bank.email) == KMC_BLOOD_BANK_EMAIL
+                else (
+                    f"email:{normalized_email(stock.blood_bank.email)}"
+                    if normalized_email(stock.blood_bank.email)
+                    else None
+                )
+            ),
         }
         for stock in rows
     ]
+
+
+def deduplicate_blood_bank_candidates(candidates):
+    unique = []
+    seen = set()
+    for candidate in candidates:
+        identity = candidate.get("_dedupe_key")
+        if not identity:
+            fields = tuple(
+                normalized_email(candidate.get(field))
+                for field in ("name", "address", "city", "contact")
+            )
+            identity = fields if any(fields) else None
+        if identity is not None and identity in seen:
+            continue
+        if identity is not None:
+            seen.add(identity)
+        unique.append(
+            {
+                key: value
+                for key, value in candidate.items()
+                if not key.startswith("_")
+            }
+        )
+    return unique
 
 
 class LifeLinkApiError(RuntimeError):
@@ -5331,7 +5598,7 @@ def lifelink_blood_bank_candidates(blood_group, city, required_units):
         lifelink_bank_id = profile_value("blood_bank_id", "id") or str(
             (availability.get("blood_bank") or {}).get("blood_bank_id", "")
         ).strip()
-        lifelink_bank_email = profile_value("email")
+        lifelink_bank_email = normalized_email(profile_value("email"))
         is_kmc = (
             lifelink_bank_id == KMC_BLOOD_BANK_LIFELINK_ID
             or lifelink_bank_email == KMC_BLOOD_BANK_EMAIL
@@ -5378,6 +5645,19 @@ def lifelink_blood_bank_candidates(blood_group, city, required_units):
                     else is_kmc and KMC_BLOOD_BANK_INSIDE_PREMISES
                 ),
                 "is_kmc_bank": is_kmc,
+                "_dedupe_key": (
+                    "kmc"
+                    if is_kmc
+                    else (
+                        f"email:{lifelink_bank_email}"
+                        if lifelink_bank_email
+                        else (
+                            f"id:{lifelink_bank_id}"
+                            if lifelink_bank_id
+                            else None
+                        )
+                    )
+                ),
             }
         )
 

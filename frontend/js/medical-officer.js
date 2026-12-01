@@ -141,6 +141,7 @@ async function openMedicalApplication(id) {
   const documents = [
     ['identity', 'Identity proof', application.has_identity_document],
     ['medical-certificate', 'Medical certificate', application.has_medical_certificate],
+    ['donation-certificate', 'Previous donation certificate', application.has_donation_certificate],
   ];
   document.getElementById('medical-documents').innerHTML = documents.map(([type, label, exists]) =>
     exists
@@ -162,7 +163,12 @@ async function previewMedicalDocument(id, type) {
   closeMedicalDocumentPreview();
   const requestId = ++_medicalOfficerDocumentPreviewRequest;
   const modal = document.getElementById('medical-document-preview-modal');
-  const title = type === 'identity' ? 'Identity proof' : 'Medical certificate';
+  const title =
+    type === 'identity'
+      ? 'Identity proof'
+      : type === 'medical-certificate'
+        ? 'Medical certificate'
+        : 'Previous donation certificate';
   const content = document.getElementById('medical-document-preview');
   document.getElementById('medical-document-preview-title').textContent = title;
   content.textContent = 'Loading preview…';

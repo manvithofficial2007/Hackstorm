@@ -68,6 +68,12 @@ async function initDonorRegisterForm() {
     document.getElementById('dr-last-donation').required = !!application.last_donation;
     document.getElementById('last-donation-req').style.display =
       application.last_donation ? 'inline' : 'none';
+    const certificateGroup = document.getElementById('donation-certificate-group');
+    if (certificateGroup) certificateGroup.style.display = application.last_donation ? '' : 'none';
+    if (application.has_donation_certificate) {
+      document.getElementById('donation-certificate-hint').textContent =
+        'A saved donation certificate is on file; select a new file to replace it.';
+    }
     const answers = application.health_questionnaire || {};
     const questionnaireFields = {
       medical_conditions: 'dr-medical-conditions',
@@ -103,6 +109,8 @@ async function initDonorRegisterForm() {
   const lastDonGroup    = document.getElementById('last-donation-group');
   const lastDonInput    = document.getElementById('dr-last-donation');
   const lastDonReq      = document.getElementById('last-donation-req');
+  const certificateGroup = document.getElementById('donation-certificate-group');
+  const certificateInput = document.getElementById('dr-donation-certificate');
   const eligWarn        = document.getElementById('eligibility-warning');
   const ageBlockBanner  = document.getElementById('age-block-banner');
   const submitBtn       = document.getElementById('dr-submit-btn');
@@ -132,7 +140,7 @@ async function initDonorRegisterForm() {
     ];
     const loggedIn = isLoggedIn();
     if (!loggedIn) {
-      checks.push(validateMinLength('dr-password', 8, 'Password'));
+      checks.push(validatePasswordPolicy('dr-password'));
       const password = document.getElementById('dr-password').value;
       const confirmPassword = document.getElementById('dr-confirm-password').value;
       if (password !== confirmPassword) {
@@ -193,6 +201,8 @@ async function initDonorRegisterForm() {
       if (lastDonInput) lastDonInput.required = !isFirst;
       if (lastDonReq)   lastDonReq.style.display = isFirst ? 'none' : 'inline';
       if (lastDonInput) lastDonInput.value = '';
+      if (certificateGroup) certificateGroup.style.display = 'none';
+      if (certificateInput) certificateInput.value = '';
       if (eligWarn)     eligWarn.classList.remove('show');
       clearFieldError('dr-last-donation');
     });
@@ -201,6 +211,10 @@ async function initDonorRegisterForm() {
   // Eligibility warning (90-day interval)
   if (lastDonInput) {
     lastDonInput.addEventListener('change', () => {
+      if (certificateGroup) {
+        certificateGroup.style.display = lastDonInput.value ? '' : 'none';
+        if (!lastDonInput.value && certificateInput) certificateInput.value = '';
+      }
       const lastDate = new Date(lastDonInput.value);
       if (isNaN(lastDate)) { eligWarn?.classList.remove('show'); return; }
       const daysSince = (new Date() - lastDate) / (1000 * 60 * 60 * 24);
@@ -257,7 +271,7 @@ async function handleDonorRegisterSubmit(e, isCorrection = false) {
   const password = document.getElementById('dr-password').value;
   const confirmPassword = document.getElementById('dr-confirm-password').value;
   const loggedIn = isLoggedIn();
-  if (!loggedIn) checks.push(validateMinLength('dr-password', 8, 'Password'));
+  if (!loggedIn) checks.push(validatePasswordPolicy('dr-password'));
   if (!loggedIn && password !== confirmPassword) {
     showFieldError('dr-confirm-password', 'Passwords do not match.');
     checks.push(false);
@@ -321,6 +335,7 @@ async function handleDonorRegisterSubmit(e, isCorrection = false) {
   for (const [field, inputId] of [
     ['identity_document', 'dr-identity-document'],
     ['medical_certificate', 'dr-medical-certificate'],
+    ['donation_certificate', 'dr-donation-certificate'],
   ]) {
     const file = document.getElementById(inputId).files[0];
     if (file) payload.append(field, file);
@@ -527,9 +542,9 @@ async function loadIncomingRequests(silent = false) {
     return;
   }
 
-  _incomingRequests = result.data.filter(request =>
-    (request.city || '').trim().toLowerCase() === _donorCity
-  );
+  // The incoming-requests API already filters by blood group, city variants,
+  // availability, eligibility, and active match status.
+  _incomingRequests = result.data;
   if (statPend) statPend.textContent = _incomingRequests.length;
 
   if (!_incomingRequests.length) {
@@ -565,8 +580,6 @@ function renderIncomingCard(req) {
         <div class="request-info-row"><i data-lucide="hospital"></i> <strong>${escHtml(req.hospital)}</strong></div>
         <div class="request-info-row"><i data-lucide="map-pin"></i> City: <strong>${escHtml(req.city || '—')}</strong></div>
         <div class="request-info-row"><i data-lucide="calendar-days"></i> Required date: <strong>${escHtml(req.required_by || 'Not specified')}</strong></div>
-        <div class="request-info-row"><i data-lucide="droplet"></i> Units needed: <strong>${escHtml(req.units)}</strong></div>
-        <div class="request-info-row"><i data-lucide="circle-check"></i> Matched: <strong>${escHtml(req.matched_units || 0)} / ${escHtml(req.units)}</strong> · ${escHtml(req.remaining_units ?? req.units)} remaining</div>
       </div>
       <div class="request-card-footer">
         <div class="request-card-actions">
@@ -649,11 +662,11 @@ async function loadDonationHistory(silent = false) {
 
   const donorRequests = result.data.filter(r =>
     ['accepted', 'completed', 'not_eligible', 'not_donated'].includes(
-      r.donor_status || r.status
+      r.donor_status
     )
   );
   const acceptedCount = donorRequests.filter(r =>
-    ['accepted', 'completed'].includes(r.donor_status || r.status)
+    ['accepted', 'completed'].includes(r.donor_status)
   ).length;
   const statAccepted = document.getElementById('stat-accepted-req');
   if (statAccepted) statAccepted.textContent = acceptedCount;

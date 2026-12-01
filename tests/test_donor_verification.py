@@ -112,6 +112,43 @@ class DonorVerificationTests(unittest.TestCase):
         )
         self.assertIn(registered_at, registration_cutoff.compile().params.values())
 
+    def test_my_requests_excludes_pending_matches_for_other_donors(self):
+        donor = SimpleNamespace(donor_id=20, verification_status="accepted")
+        user = SimpleNamespace(
+            user_id=2,
+            role="donor",
+            account_status="active",
+            donor=donor,
+        )
+        donor_query = MagicMock()
+        donor_query.filter_by.return_value.first.return_value = donor
+        request_query = MagicMock()
+        request_query.filter_by.return_value.all.return_value = []
+        request_query.join.return_value.filter.return_value.all.return_value = []
+
+        with (
+            blood_bridge.app.app_context(),
+            patch.object(blood_bridge.db.session, "get", return_value=user),
+            patch.object(blood_bridge.DonorDetails, "query", donor_query),
+            patch.object(blood_bridge.BloodRequest, "query", request_query),
+        ):
+            response = self.client.get(
+                "/api/blood-requests/mine?role=donor",
+                headers=self.auth_headers(self.donor_token),
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json, [])
+        match_filters = request_query.join.return_value.filter.call_args.args
+        compiled_filters = " ".join(
+            str(expression.compile(compile_kwargs={"literal_binds": True}))
+            for expression in match_filters
+        )
+        self.assertIn("blood_request_donors.response_status IN", compiled_filters)
+        self.assertIn("'accepted'", compiled_filters)
+        self.assertIn("'not_eligible'", compiled_filters)
+        self.assertIn("'not_donated'", compiled_filters)
+
     def test_startup_adds_missing_registration_columns_idempotently(self):
         inspector = MagicMock()
         inspector.get_columns.return_value = [{"name": "health_questionnaire"}]
@@ -136,6 +173,42 @@ class DonorVerificationTests(unittest.TestCase):
         self.assertIn("ALTER TABLE donor_details", statement)
         self.assertIn("identity_document_type", statement)
 
+    def test_application_payload_reports_donation_certificate(self):
+        donor = SimpleNamespace(
+            donor_id=7,
+            blood_group="O+",
+            verification_status="pending",
+            application_submitted_at=None,
+            verification_remarks=None,
+            identity_document_path="supabase://identity-proofs/a.pdf",
+            medical_certificate_path="supabase://medical-certificates/b.pdf",
+            donation_certificate_path="supabase://donation-certificates/c.pdf",
+            age=25,
+            date_of_birth=None,
+            last_donation_date=None,
+            availability_status="available",
+            health_questionnaire={},
+            identity_document_type="aadhaar",
+            donor_consent_version="",
+            donor_consent_at=None,
+        )
+        user = SimpleNamespace(
+            full_name="Donor",
+            email="donor@example.com",
+            phone_number="1234567890",
+            gender="male",
+            address="Address",
+            city="Mangaluru",
+        )
+        donor.user = user
+        with blood_bridge.app.app_context():
+            application = blood_bridge.serialize_donor_application(
+                donor,
+                include_details=True,
+            )
+
+        self.assertTrue(application["has_donation_certificate"])
+
     def test_application_document_uploads_are_private_and_validated(self):
         with tempfile.TemporaryDirectory() as upload_dir:
             with patch.object(blood_bridge, "PRIVATE_UPLOAD_DIR", upload_dir):
@@ -152,7 +225,10 @@ class DonorVerificationTests(unittest.TestCase):
                 ):
                     saved, created = blood_bridge.store_application_documents(required=True)
                 self.assertEqual(len(created), 2)
-                self.assertEqual(set(saved), {"identity_document", "medical_certificate"})
+                self.assertEqual(
+                    set(saved),
+                    {"identity_document", "medical_certificate", "donation_certificate"},
+                )
                 self.assertTrue(all(os.path.isfile(path) for path in created))
                 self.assertTrue(all(os.path.dirname(path) == upload_dir for path in created))
 
@@ -591,7 +667,7 @@ class DonorVerificationTests(unittest.TestCase):
                     "name": "Requester",
                     "email": "requester@example.com",
                     "phone": "1234567890",
-                    "password": "long-password",
+                    "password": "long-password1",
                     "gender": "female",
                     "role": "requester",
                 },
@@ -634,7 +710,7 @@ class DonorVerificationTests(unittest.TestCase):
             "phone": "1234567890",
             "gender": "female",
             "address": "1 Main Street",
-            "password": "long-password",
+            "password": "long-password1",
             "blood_group": "O+",
             "city": "Delhi",
             "identity_document_type": "aadhaar",

@@ -130,6 +130,21 @@ function validateMinLength(fieldId, min, label = 'Password') {
   return true;
 }
 
+function validatePasswordPolicy(fieldId) {
+  const field = document.getElementById(fieldId);
+  if (!field || !field.value) return validateRequired(fieldId);
+  const password = field.value;
+  if (password.length < 8 || !/[0-9]/.test(password) || !/[a-z]/.test(password)) {
+    showFieldError(
+      fieldId,
+      'Password should be at least 8 characters including a number and a lowercase letter.'
+    );
+    return false;
+  }
+  clearFieldError(fieldId);
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // Password visibility toggle
 // ---------------------------------------------------------------------------

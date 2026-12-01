@@ -143,9 +143,14 @@ function renderTrackedRequests(requests) {
           ${donor.phone ? `<a class="tracking-donor-phone" href="tel:${trackingEscape(donor.phone)}"><i data-lucide="phone" aria-hidden="true"></i>${trackingEscape(donor.phone)}</a>` : ''}
         </div>
         ${donor.status === 'accepted' ? `
-          <button type="button" class="btn btn-outline btn-sm tracking-complete-donation"
-            data-request-id="${trackingEscape(record.id)}" data-donor-id="${trackingEscape(donor.donor_id)}"
-            aria-label="Mark donation by ${trackingEscape(donor.name)} as completed">Mark donation completed</button>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm tracking-complete-donation"
+              data-request-id="${trackingEscape(record.id)}" data-donor-id="${trackingEscape(donor.donor_id)}"
+              aria-label="Mark donation by ${trackingEscape(donor.name)} as completed">Mark donation completed</button>
+            <button type="button" class="btn btn-primary btn-sm tracking-reraise"
+              data-request-id="${trackingEscape(record.id)}" data-donor-id="${trackingEscape(donor.donor_id)}"
+              aria-label="Raise the request again without this donor">Raise request again</button>
+          </div>
         ` : ''}
       </article>
     `).join('');
@@ -222,10 +227,9 @@ function renderTrackedRequests(requests) {
             <i data-lucide="building-2" aria-hidden="true"></i>
             <span>Blood bank availability was found for this request. Please contact the blood bank directly.</span>
           </div>
-        ` : (canReraise || canCancel) ? `
+        ` : canCancel ? `
           <footer class="tracking-request-actions">
-            ${canReraise ? `<button type="button" class="btn btn-primary tracking-reraise" data-request-id="${trackingEscape(record.id)}">Raise request again</button>` : ''}
-            ${canCancel ? `<button type="button" class="btn btn-danger tracking-cancel" data-request-id="${trackingEscape(record.id)}">Cancel request</button>` : ''}
+            <button type="button" class="btn btn-danger tracking-cancel" data-request-id="${trackingEscape(record.id)}">Cancel request</button>
           </footer>
         ` : ''}
       </article>
@@ -321,6 +325,7 @@ async function verifyTrackingCode(event) {
 
 async function reraiseTrackedRequest(button) {
   const requestId = button.dataset.requestId;
+  const donorId = button.dataset.donorId;
   let key = trackingReraiseKeys.get(requestId);
   if (!key) {
     key = requestTrackingIdempotencyKey();
@@ -328,7 +333,7 @@ async function reraiseTrackedRequest(button) {
   }
   button.disabled = true;
   button.textContent = 'Raising...';
-  const result = await apiReraiseTrackedRequest(trackingToken, requestId, key);
+  const result = await apiReraiseTrackedRequest(trackingToken, requestId, donorId, key);
   if (!result.ok) {
     button.disabled = false;
     button.textContent = 'Raise this request again';

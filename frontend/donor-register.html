@@ -152,11 +152,10 @@
           <div class="form-group">
             <label for="dr-password">Password <span class="required">*</span></label>
             <div class="input-group">
-              <input class="form-control" type="password" id="dr-password" placeholder="Minimum 8 characters" autocomplete="new-password" required />
+              <input class="form-control" type="password" id="dr-password" placeholder="Create a password" autocomplete="new-password" required />
               <span class="input-group-icon" id="toggle-dr-password" role="button" aria-label="Show/hide password" tabindex="0"><i data-lucide="eye" aria-hidden="true"></i></span>
             </div>
             <span class="field-error" id="dr-password-error"></span>
-            <span class="field-hint">At least 8 characters.</span>
           </div>
           <div class="form-group">
             <label for="dr-confirm-password">Confirm password <span class="required">*</span></label>
@@ -167,6 +166,7 @@
             <span class="field-error" id="dr-confirm-password-error"></span>
           </div>
         </div>
+        <span class="field-hint password-requirements">8+ characters · 1 number · 1 lowercase letter</span>
         <button type="button" class="btn btn-primary btn-block btn-lg" id="dr-next-btn">
           Next: Health Information &amp; Documents
         </button>
@@ -241,6 +241,12 @@
           <label for="dr-last-donation">Last donation date <span class="required" id="last-donation-req">*</span></label>
           <input class="form-control" type="date" id="dr-last-donation" />
           <span class="field-error" id="dr-last-donation-error"></span>
+          <div class="form-group" id="donation-certificate-group" style="display:none; margin-top:14px;">
+            <label for="dr-donation-certificate">Previous donation certificate <span style="font-weight:400;">(if available)</span></label>
+            <input class="form-control" type="file" id="dr-donation-certificate"
+              accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" />
+            <span class="field-hint" id="donation-certificate-hint">PDF, JPG, JPEG, or PNG; up to 2 MB.</span>
+          </div>
           <div class="eligibility-banner" id="eligibility-warning">
             <span><i data-lucide="triangle-alert" aria-hidden="true"></i></span>
             <span><strong>Reminder:</strong> Wait at least 90 days after whole-blood donation and confirm eligibility with medical staff.</span>
@@ -249,7 +255,7 @@
 
         <div class="form-divider"></div>
         <div class="form-section-title">Verification Documents</div>
-        <p class="field-hint">PDF, JPG, JPEG, or PNG; up to 5 MB each. Documents are available only to authorized medical officers for verification.</p>
+        <p class="field-hint">PDF, JPG, JPEG, or PNG; up to 2 MB each. Documents are available only to authorized medical officers for verification.</p>
         <div class="form-grid">
           <div class="form-group">
             <label for="dr-identity-document-type">Identity document type <span class="required">*</span></label>

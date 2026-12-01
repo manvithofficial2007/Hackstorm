@@ -52,7 +52,7 @@ async function apiFetch(endpoint, options = {}) {
       data = { message: await res.text() };
     }
 
-    if (res.status === 401 && token) {
+    if ((res.status === 401 || res.status === 422) && token) {
       clearSession();
       redirectHome();
     }
@@ -248,11 +248,11 @@ async function apiGetTrackedRequests(token) {
   });
 }
 
-async function apiReraiseTrackedRequest(token, requestId, idempotencyKey) {
+async function apiReraiseTrackedRequest(token, requestId, donorId, idempotencyKey) {
   return apiFetch(`/request-tracking/requests/${requestId}/reraise`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ idempotency_key: idempotencyKey })
+    body: JSON.stringify({ idempotency_key: idempotencyKey, donor_id: donorId })
   });
 }
 

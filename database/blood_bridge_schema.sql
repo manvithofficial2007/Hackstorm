@@ -288,6 +288,10 @@ CREATE TABLE IF NOT EXISTS blood_banks (
     pincode VARCHAR(20) DEFAULT NULL,
     contact_number VARCHAR(20) NOT NULL,
     email VARCHAR(150) NOT NULL,
+    latitude DECIMAL(10,7) NULL,
+    longitude DECIMAL(10,7) NULL,
+    associated_hospital_id BIGINT NULL,
+    inside_hospital_premises BOOLEAN NOT NULL DEFAULT FALSE,
     status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (blood_bank_id),
@@ -295,6 +299,15 @@ CREATE TABLE IF NOT EXISTS blood_banks (
     KEY idx_blood_bank_city (city),
     KEY idx_blood_bank_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+ALTER TABLE blood_banks
+    ADD COLUMN IF NOT EXISTS latitude DECIMAL(10,7) NULL;
+ALTER TABLE blood_banks
+    ADD COLUMN IF NOT EXISTS longitude DECIMAL(10,7) NULL;
+ALTER TABLE blood_banks
+    ADD COLUMN IF NOT EXISTS associated_hospital_id BIGINT NULL;
+ALTER TABLE blood_banks
+    ADD COLUMN IF NOT EXISTS inside_hospital_premises BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS blood_bank_stock (
     stock_id BIGINT NOT NULL AUTO_INCREMENT,
@@ -307,6 +320,30 @@ CREATE TABLE IF NOT EXISTS blood_bank_stock (
     KEY idx_stock_group (blood_group),
     CONSTRAINT fk_stock_bank FOREIGN KEY (blood_bank_id) REFERENCES blood_banks(blood_bank_id) ON DELETE CASCADE,
     CONSTRAINT chk_stock_units CHECK (available_units >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS road_distance_cache (
+    cache_id BIGINT NOT NULL AUTO_INCREMENT,
+    hospital_id BIGINT NOT NULL,
+    bank_key VARCHAR(255) NOT NULL,
+    origin_latitude DECIMAL(10,7) NOT NULL,
+    origin_longitude DECIMAL(10,7) NOT NULL,
+    destination_latitude DECIMAL(10,7) NOT NULL,
+    destination_longitude DECIMAL(10,7) NOT NULL,
+    distance_meters INT NOT NULL,
+    cached_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME NOT NULL,
+    PRIMARY KEY (cache_id),
+    UNIQUE KEY uq_road_distance_hospital_bank (hospital_id, bank_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS osm_geocode_cache (
+    query_hash VARCHAR(64) NOT NULL,
+    latitude DECIMAL(10,7) NULL,
+    longitude DECIMAL(10,7) NULL,
+    checked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME NOT NULL,
+    PRIMARY KEY (query_hash)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS donation_history (

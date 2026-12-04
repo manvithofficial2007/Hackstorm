@@ -247,10 +247,26 @@ CREATE TABLE IF NOT EXISTS blood_banks (
     pincode VARCHAR(20),
     contact_number VARCHAR(20) NOT NULL,
     email VARCHAR(150) NOT NULL,
+    latitude DECIMAL(10,7),
+    longitude DECIMAL(10,7),
+    associated_hospital_id BIGINT,
+    inside_hospital_premises BOOLEAN NOT NULL DEFAULT FALSE,
     status bank_status NOT NULL DEFAULT 'active',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uq_blood_bank_email UNIQUE (email)
 );
+
+ALTER TABLE blood_banks
+ADD COLUMN IF NOT EXISTS latitude DECIMAL(10,7);
+
+ALTER TABLE blood_banks
+ADD COLUMN IF NOT EXISTS longitude DECIMAL(10,7);
+
+ALTER TABLE blood_banks
+ADD COLUMN IF NOT EXISTS associated_hospital_id BIGINT;
+
+ALTER TABLE blood_banks
+ADD COLUMN IF NOT EXISTS inside_hospital_premises BOOLEAN NOT NULL DEFAULT FALSE;
 
 CREATE TABLE IF NOT EXISTS blood_bank_stock (
     stock_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -261,6 +277,28 @@ CREATE TABLE IF NOT EXISTS blood_bank_stock (
     CONSTRAINT uq_bank_group_stock UNIQUE (blood_bank_id, blood_group),
     CONSTRAINT fk_stock_bank FOREIGN KEY (blood_bank_id) REFERENCES blood_banks(blood_bank_id) ON DELETE CASCADE,
     CONSTRAINT chk_stock_units CHECK (available_units >= 0)
+);
+
+CREATE TABLE IF NOT EXISTS road_distance_cache (
+    cache_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    hospital_id BIGINT NOT NULL,
+    bank_key VARCHAR(255) NOT NULL,
+    origin_latitude DECIMAL(10,7) NOT NULL,
+    origin_longitude DECIMAL(10,7) NOT NULL,
+    destination_latitude DECIMAL(10,7) NOT NULL,
+    destination_longitude DECIMAL(10,7) NOT NULL,
+    distance_meters INTEGER NOT NULL,
+    cached_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMP NOT NULL,
+    CONSTRAINT uq_road_distance_hospital_bank UNIQUE (hospital_id, bank_key)
+);
+
+CREATE TABLE IF NOT EXISTS osm_geocode_cache (
+    query_hash VARCHAR(64) PRIMARY KEY,
+    latitude DECIMAL(10,7),
+    longitude DECIMAL(10,7),
+    checked_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at TIMESTAMP NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS donation_history (

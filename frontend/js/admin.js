@@ -486,7 +486,7 @@ function renderHospitalsTable() {
     const toggleAction = hospital.is_active ? 'deactivate' : 'activate';
     return `
       <tr>
-        <td><strong>${escHtml(hospital.hospital_name)}</strong><br/><span style="font-size:12px;color:var(--color-text-muted);">${escHtml(hospital.address || hospital.locality || 'Address not provided')}</span></td>
+        <td><strong>${escHtml(hospital.hospital_name)}</strong><br/><span style="font-size:12px;color:var(--color-text-muted);">ID: ${Number(hospital.id)} · ${escHtml(hospital.address || hospital.locality || 'Address not provided')}</span></td>
         <td>${escHtml(hospital.city || '—')}</td>
         <td>${escHtml(hospital.phone || '—')}<br/><span style="font-size:12px;">${escHtml(hospital.pincode || '')}</span></td>
         <td>${escHtml(hospital.source || 'Unspecified')}</td>
@@ -676,6 +676,10 @@ function openAddBankModal() {
   document.getElementById('bank-city').value        = '';
   document.getElementById('bank-contact').value     = '';
   document.getElementById('bank-email').value       = '';
+  document.getElementById('bank-latitude').value = '';
+  document.getElementById('bank-longitude').value = '';
+  document.getElementById('bank-associated-hospital-id').value = '';
+  document.getElementById('bank-inside-hospital-premises').checked = false;
   document.getElementById('save-bank-btn').textContent = 'Create Blood Bank';
   document.getElementById('bank-modal').classList.add('open');
 }
@@ -690,6 +694,12 @@ function openEditBankModal(id) {
   document.getElementById('bank-city').value        = bank.city || '';
   document.getElementById('bank-contact').value     = bank.contact;
   document.getElementById('bank-email').value       = bank.email;
+  document.getElementById('bank-latitude').value = bank.latitude ?? '';
+  document.getElementById('bank-longitude').value = bank.longitude ?? '';
+  document.getElementById('bank-associated-hospital-id').value =
+    bank.associated_hospital_id ?? '';
+  document.getElementById('bank-inside-hospital-premises').checked =
+    bank.inside_hospital_premises === true;
   document.getElementById('save-bank-btn').textContent = 'Save Changes';
   document.getElementById('bank-modal').classList.add('open');
 }
@@ -705,6 +715,14 @@ async function saveBloodBank() {
   const city       = document.getElementById('bank-city').value.trim();
   const contact    = document.getElementById('bank-contact').value.trim();
   const email      = document.getElementById('bank-email').value.trim().toLowerCase();
+  const location = {
+    latitude: document.getElementById('bank-latitude').value,
+    longitude: document.getElementById('bank-longitude').value,
+    associated_hospital_id:
+      document.getElementById('bank-associated-hospital-id').value,
+    inside_hospital_premises:
+      document.getElementById('bank-inside-hospital-premises').checked,
+  };
 
   let valid = true;
   if (!name)       { showFieldError('bank-name',        'Name is required.');         valid = false; }
@@ -728,7 +746,9 @@ async function saveBloodBank() {
       showToast('Blood bank not found. Refresh the list and try again.', 'error');
       return;
     }
-    const result  = await apiUpdateBloodStock(bank.id, { name, address, city, contact, email });
+    const result  = await apiUpdateBloodStock(bank.id, {
+      name, address, city, contact, email, ...location,
+    });
     restore();
     if (!result.ok) { showToast(result.data?.message || 'Failed to save.', 'error'); return; }
     closeBankModal();
@@ -742,7 +762,9 @@ async function saveBloodBank() {
   const btn     = document.getElementById('save-bank-btn');
   const restore = setButtonLoading(btn, 'Saving…');
 
-  const result = await apiAddBloodBank({ name, email, address, city, contact });
+  const result = await apiAddBloodBank({
+    name, email, address, city, contact, ...location,
+  });
   restore();
 
   if (!result.ok) { showToast(result.data?.message || 'Failed to create blood bank.', 'error'); return; }

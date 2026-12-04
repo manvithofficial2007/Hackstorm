@@ -507,6 +507,25 @@
         <input class="form-control" type="email" id="bank-email" placeholder="e.g. contact@bloodbank.example" />
         <span class="field-error" id="bank-email-error"></span>
       </div>
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="bank-latitude">Latitude</label>
+          <input class="form-control" type="number" id="bank-latitude" min="-90" max="90" step="any" />
+        </div>
+        <div class="form-group">
+          <label for="bank-longitude">Longitude</label>
+          <input class="form-control" type="number" id="bank-longitude" min="-180" max="180" step="any" />
+        </div>
+        <div class="form-group span-2">
+          <label for="bank-associated-hospital-id">Associated hospital ID</label>
+          <input class="form-control" type="number" id="bank-associated-hospital-id" min="1" step="1" />
+          <small class="field-hint">Use the ID shown in the Hospital Directory.</small>
+        </div>
+        <label class="form-group span-2">
+          <input type="checkbox" id="bank-inside-hospital-premises" />
+          Physically inside the associated hospital premises
+        </label>
+      </div>
 
     </div>
     <div class="modal-footer">

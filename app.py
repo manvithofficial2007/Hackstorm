@@ -2,12 +2,15 @@ import hashlib
 import hmac
 import html
 import json
+import math
 import os
 import re
 import secrets
 import smtplib
 import ssl
 import sys
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -127,6 +130,13 @@ KMC_HOSPITAL_NAME = "KMC Hospital"
 KMC_BLOOD_BANK_EMAIL = "bloodbank@kmchospital.ac.in"
 KMC_BLOOD_BANK_LIFELINK_ID = "kmc-hospital-mangalore-001"
 KMC_ASSOCIATED_HOSPITAL_LABEL = "KMC Hospital, Mangalore"
+# Curated physical-location relationship for the identified KMC blood bank.
+KMC_BLOOD_BANK_INSIDE_PREMISES = True
+GOOGLE_ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
+GOOGLE_DISTANCE_CACHE_DAYS = 29
+OSM_GEOCODE_CACHE_DAYS = 30
+_osm_geocode_lock = threading.Lock()
+_last_osm_geocode_at = 0.0
 HOSPITAL_SYNC_INTERVAL_SECONDS = int(
     os.getenv("HOSPITAL_SYNC_INTERVAL_SECONDS", str(7 * 24 * 60 * 60))
 )
@@ -527,6 +537,12 @@ class BloodBank(db.Model):
     pincode = db.Column(db.String(20))
     contact_number = db.Column(db.String(20), nullable=False)
     email = db.Column(db.String(150), nullable=False, unique=True)
+    latitude = db.Column(db.Numeric(10, 7))
+    longitude = db.Column(db.Numeric(10, 7))
+    associated_hospital_id = db.Column(BigInteger)
+    inside_hospital_premises = db.Column(
+        db.Boolean, nullable=False, default=False, server_default=text("false")
+    )
     status = db.Column(db.String(32), nullable=False, default="active")
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 
@@ -552,6 +568,37 @@ class BloodBankStock(db.Model):
             "blood_bank_id", "blood_group", name="uq_bank_group_stock"
         ),
     )
+
+
+class RoadDistanceCache(db.Model):
+    __tablename__ = "road_distance_cache"
+
+    cache_id = db.Column(BigInteger, primary_key=True, autoincrement=True)
+    hospital_id = db.Column(BigInteger, nullable=False)
+    bank_key = db.Column(db.String(255), nullable=False)
+    origin_latitude = db.Column(db.Numeric(10, 7), nullable=False)
+    origin_longitude = db.Column(db.Numeric(10, 7), nullable=False)
+    destination_latitude = db.Column(db.Numeric(10, 7), nullable=False)
+    destination_longitude = db.Column(db.Numeric(10, 7), nullable=False)
+    distance_meters = db.Column(db.Integer, nullable=False)
+    cached_at = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
+    expires_at = db.Column(db.DateTime, nullable=False)
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "hospital_id", "bank_key", name="uq_road_distance_hospital_bank"
+        ),
+    )
+
+
+class OSMGeocodeCache(db.Model):
+    __tablename__ = "osm_geocode_cache"
+
+    query_hash = db.Column(db.String(64), primary_key=True)
+    latitude = db.Column(db.Numeric(10, 7))
+    longitude = db.Column(db.Numeric(10, 7))
+    checked_at = db.Column(db.DateTime, nullable=False, default=utc_now_naive)
+    expires_at = db.Column(db.DateTime, nullable=False)
 
 
 class DonationHistory(db.Model):
@@ -701,6 +748,38 @@ def database_startup_check():
         "blood_requests",
         {"hospital_id": "BIGINT NULL"},
     )
+    ensure_missing_columns(
+        "blood_banks",
+        {
+            "latitude": "DECIMAL(10,7) NULL",
+            "longitude": "DECIMAL(10,7) NULL",
+            "associated_hospital_id": "BIGINT NULL",
+            "inside_hospital_premises": "BOOLEAN NOT NULL DEFAULT FALSE",
+        },
+    )
+    RoadDistanceCache.__table__.create(db.engine, checkfirst=True)
+    OSMGeocodeCache.__table__.create(db.engine, checkfirst=True)
+    # Seed only the explicitly curated KMC physical-location relationship.
+    with db.engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE blood_banks SET associated_hospital_id = "
+                "(SELECT hospital_id FROM hospitals "
+                "WHERE LOWER(TRIM(hospital_name)) = :hospital_name "
+                "AND LOWER(TRIM(city)) IN ('mangaluru', 'mangalore') "
+                "ORDER BY hospital_id LIMIT 1), "
+                "inside_hospital_premises = TRUE "
+                "WHERE LOWER(TRIM(email)) = :bank_email "
+                "AND associated_hospital_id IS NULL "
+                "AND EXISTS (SELECT 1 FROM hospitals "
+                "WHERE LOWER(TRIM(hospital_name)) = :hospital_name "
+                "AND LOWER(TRIM(city)) IN ('mangaluru', 'mangalore'))"
+            ),
+            {
+                "hospital_name": KMC_HOSPITAL_NAME.casefold(),
+                "bank_email": KMC_BLOOD_BANK_EMAIL.casefold(),
+            },
+        )
     ensure_database_index(
         "hospitals", "uq_hospitals_osm_element", ["osm_type", "osm_id"], unique=True
     )
@@ -1520,6 +1599,12 @@ def serialize_bank_stock(stock):
         "contact": bank.contact_number,
         "email": bank.email,
         "status": bank.status,
+        "latitude": float(bank.latitude) if getattr(bank, "latitude", None) is not None else None,
+        "longitude": float(bank.longitude) if getattr(bank, "longitude", None) is not None else None,
+        "associated_hospital_id": getattr(bank, "associated_hospital_id", None),
+        "inside_hospital_premises": bool(
+            getattr(bank, "inside_hospital_premises", False)
+        ),
         "blood_group": stock.blood_group,
         "units": stock.available_units,
         "updated": stock.last_updated.date().isoformat() if stock.last_updated else None,
@@ -2892,6 +2977,26 @@ def create_blood_request():
         request_status="pending",
     )
     try:
+        bank_matches = [
+            bank
+            for bank in blood_bank_candidates_for_request(
+                blood_group, city, units
+            )
+            if bank.get("stock_is_recent")
+        ]
+        bank_matches.extend(lifelink_matches)
+        bank_matches = deduplicate_blood_bank_candidates(bank_matches)
+        bank_matches = rank_blood_bank_candidates(
+            bank_matches, selected_hospital
+        )
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Could not rank eligible blood-bank matches")
+        return jsonify(
+            message="Blood-bank availability is temporarily unavailable."
+        ), 503
+
+    try:
         email_challenge = db.session.execute(
             db.select(BloodRequestEmailOtp)
             .where(
@@ -2914,6 +3019,7 @@ def create_blood_request():
         email_challenge.consumed_at = now
         db.session.add(record)
         db.session.flush()
+<<<<<<< HEAD
         is_kmc_hospital_selected = (
             selected_hospital is not None
             and selected_hospital.hospital_name == KMC_HOSPITAL_NAME
@@ -2938,6 +3044,8 @@ def create_blood_request():
             bank_matches.sort(
                 key=lambda b: 0 if b.get("associated_hospital_name") else 1
             )
+=======
+>>>>>>> feature-branch
         # Persist which path fulfilled this request so the tracking page can
         # hide Raise / Cancel when a blood bank already had stock.
         record.fulfillment_path = "blood_bank" if bank_matches else "donors"
@@ -3284,6 +3392,62 @@ def serialize_hospital(hospital, include_admin_fields=False):
     return payload
 
 
+def validated_blood_bank_location(data, existing=None):
+    fields = {}
+    for field, limit in (("latitude", 90), ("longitude", 180)):
+        current = getattr(existing, field, None) if existing is not None else None
+        value = data.get(field, current)
+        if value in (None, ""):
+            fields[field] = None
+            continue
+        if isinstance(value, bool):
+            return None, f"{field.capitalize()} must be a valid coordinate."
+        try:
+            coordinate = float(value)
+        except (TypeError, ValueError):
+            return None, f"{field.capitalize()} must be a valid coordinate."
+        if not math.isfinite(coordinate) or not -limit <= coordinate <= limit:
+            return None, f"{field.capitalize()} is outside the valid range."
+        fields[field] = coordinate
+
+    association_value = data.get(
+        "associated_hospital_id",
+        getattr(existing, "associated_hospital_id", None)
+        if existing is not None
+        else None,
+    )
+    if association_value in (None, ""):
+        fields["associated_hospital_id"] = None
+    else:
+        try:
+            if isinstance(association_value, bool):
+                raise ValueError
+            associated_hospital_id = int(association_value)
+        except (TypeError, ValueError):
+            return None, "Select a valid associated hospital."
+        if associated_hospital_id < 1:
+            return None, "Select a valid associated hospital."
+        if db.session.get(Hospital, associated_hospital_id) is None:
+            return None, "The associated hospital does not exist."
+        fields["associated_hospital_id"] = associated_hospital_id
+
+    inside_value = data.get(
+        "inside_hospital_premises",
+        getattr(existing, "inside_hospital_premises", False)
+        if existing is not None
+        else False,
+    )
+    if inside_value in (True, "true", "1", 1):
+        fields["inside_hospital_premises"] = True
+    elif inside_value in (False, "false", "0", 0, None, ""):
+        fields["inside_hospital_premises"] = False
+    else:
+        return None, "Specify whether the blood bank is inside the hospital premises."
+    if fields["inside_hospital_premises"] and not fields["associated_hospital_id"]:
+        return None, "Select an associated hospital before marking the bank as inside."
+    return fields, None
+
+
 @app.get("/api/cities")
 def supported_hospital_cities():
     return jsonify(
@@ -3377,6 +3541,62 @@ def public_hospital_detail(hospital_id):
     if not hospital.verified or not hospital.is_active or hospital.review_status != "verified":
         return jsonify(message="Hospital not found."), 404
     return jsonify(serialize_hospital(hospital))
+
+
+@app.post("/api/road-distance")
+def public_road_distance():
+    try:
+        allowed, retry_after = consume_public_request_quota(request.remote_addr)
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Could not apply road-distance rate limit")
+        return jsonify(message="Road-distance lookup is temporarily unavailable."), 503
+    if not allowed:
+        response = jsonify(message="Too many requests. Please try again later.")
+        response.headers["Retry-After"] = str(retry_after)
+        return response, 429
+
+    data = json_body()
+    try:
+        hospital_id = int(data.get("hospital_id"))
+        blood_bank_id = int(data.get("blood_bank_id"))
+    except (TypeError, ValueError):
+        return jsonify(message="Valid hospital and blood-bank IDs are required."), 400
+    if hospital_id < 1 or blood_bank_id < 1:
+        return jsonify(message="Valid hospital and blood-bank IDs are required."), 400
+
+    try:
+        hospital = db.session.get(Hospital, hospital_id)
+        bank = db.session.get(BloodBank, blood_bank_id)
+        if (
+            hospital is None
+            or bank is None
+            or not hospital.verified
+            or not hospital.is_active
+            or hospital.review_status != "verified"
+            or bank.status != "active"
+        ):
+            return jsonify(message="Hospital or blood bank was not found."), 404
+        if (
+            bank.inside_hospital_premises
+            and bank.associated_hospital_id == hospital.hospital_id
+        ):
+            return jsonify(distance_km=None, inside_selected_hospital=True)
+        distance_meters = calculate_road_distance(
+            hospital, bank, str(bank.blood_bank_id)
+        )
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        app.logger.exception("Could not calculate road distance")
+        return jsonify(message="Road-distance lookup is temporarily unavailable."), 503
+
+    return jsonify(
+        distance_km=round(distance_meters / 1000, 1)
+        if distance_meters is not None
+        else None,
+        inside_selected_hospital=False,
+    )
 
 
 def tracked_blood_request(request_id, identity, lock=False):
@@ -4821,6 +5041,342 @@ def bank_stock_query():
     return query.order_by(BloodBank.city, BloodBank.blood_bank_name, BloodBankStock.blood_group)
 
 
+def valid_coordinate_pair(latitude, longitude):
+    if isinstance(latitude, bool) or isinstance(longitude, bool):
+        return None
+    try:
+        latitude = float(latitude)
+        longitude = float(longitude)
+    except (TypeError, ValueError):
+        return None
+    if (
+        not math.isfinite(latitude)
+        or not math.isfinite(longitude)
+        or not -90 <= latitude <= 90
+        or not -180 <= longitude <= 180
+    ):
+        return None
+    return round(latitude, 7), round(longitude, 7)
+
+
+def location_geocode_query(location):
+    if isinstance(location, dict):
+        values = (
+            location.get("name"),
+            location.get("address"),
+            location.get("city"),
+            location.get("pincode"),
+        )
+    else:
+        values = (
+            getattr(location, "hospital_name", None)
+            or getattr(location, "blood_bank_name", None),
+            getattr(location, "address", None),
+            getattr(location, "locality", None),
+            getattr(location, "city", None),
+            getattr(location, "district", None),
+            getattr(location, "state", None),
+            getattr(location, "pincode", None),
+        )
+    return ", ".join(dict.fromkeys(str(value).strip() for value in values if value))
+
+
+def osm_geocode(query):
+    global _last_osm_geocode_at
+    query_hash = hashlib.sha256(query.casefold().encode("utf-8")).hexdigest()
+    now = utc_now_naive()
+    cached = OSMGeocodeCache.query.filter_by(query_hash=query_hash).first()
+    if cached is not None and cached.expires_at > now:
+        return valid_coordinate_pair(cached.latitude, cached.longitude)
+
+    url = "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(
+        {"q": query, "format": "jsonv2", "limit": 1}
+    )
+    user_agent = os.getenv(
+        "OSM_GEOCODER_USER_AGENT", "BloodBridge/1.0 (hospital blood-bank distance)"
+    ).strip()
+    request_object = urllib.request.Request(
+        url,
+        headers={"Accept": "application/json", "User-Agent": user_agent},
+        method="GET",
+    )
+    try:
+        with _osm_geocode_lock:
+            wait_seconds = 1.0 - (time.monotonic() - _last_osm_geocode_at)
+            if wait_seconds > 0:
+                time.sleep(wait_seconds)
+            _last_osm_geocode_at = time.monotonic()
+            with urllib.request.urlopen(request_object, timeout=8) as response:
+                results = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        app.logger.warning("OpenStreetMap geocoding returned HTTP %s", error.code)
+        results = []
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        app.logger.warning("OpenStreetMap geocoding failed: %s", error)
+        results = []
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        app.logger.warning("OpenStreetMap geocoding returned invalid JSON.")
+        results = []
+
+    coordinates = None
+    if isinstance(results, list) and results:
+        result = results[0]
+        if isinstance(result, dict):
+            coordinates = valid_coordinate_pair(result.get("lat"), result.get("lon"))
+
+    if cached is None:
+        cached = OSMGeocodeCache(query_hash=query_hash)
+        db.session.add(cached)
+    cached.latitude = coordinates[0] if coordinates else None
+    cached.longitude = coordinates[1] if coordinates else None
+    cached.checked_at = now
+    cached.expires_at = now + timedelta(
+        days=OSM_GEOCODE_CACHE_DAYS if coordinates else 1
+    )
+    db.session.flush()
+    return coordinates
+
+
+def ensure_location_coordinates(location):
+    coordinates = valid_coordinate_pair(
+        getattr(location, "latitude", None)
+        if not isinstance(location, dict)
+        else location.get("latitude"),
+        getattr(location, "longitude", None)
+        if not isinstance(location, dict)
+        else location.get("longitude"),
+    )
+    if coordinates:
+        return coordinates
+
+    query = location_geocode_query(location)
+    if not query:
+        return None
+    coordinates = osm_geocode(query)
+    if coordinates:
+        if isinstance(location, dict):
+            location["latitude"], location["longitude"] = coordinates
+        else:
+            location.latitude, location.longitude = coordinates
+            db.session.flush()
+    return coordinates
+
+
+def google_route_distance_meters(origin, destination):
+    api_key = os.getenv("GOOGLE_MAPS_API_KEY", "").strip()
+    if not api_key:
+        app.logger.warning("GOOGLE_MAPS_API_KEY is not configured.")
+        return None
+
+    payload = {
+        "origin": {
+            "location": {
+                "latLng": {"latitude": origin[0], "longitude": origin[1]}
+            }
+        },
+        "destination": {
+            "location": {
+                "latLng": {
+                    "latitude": destination[0],
+                    "longitude": destination[1],
+                }
+            }
+        },
+        "travelMode": "DRIVE",
+    }
+    route_request = urllib.request.Request(
+        GOOGLE_ROUTES_URL,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "X-Goog-Api-Key": api_key,
+            "X-Goog-FieldMask": "routes.distanceMeters",
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(route_request, timeout=10) as response:
+            result = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        app.logger.warning("Google Routes API returned HTTP %s", error.code)
+        return None
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        app.logger.warning("Google Routes API request failed: %s", error)
+        return None
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        app.logger.warning("Google Routes API returned invalid JSON.")
+        return None
+
+    routes = result.get("routes") if isinstance(result, dict) else None
+    if (
+        not isinstance(routes, list)
+        or not routes
+        or not isinstance(routes[0], dict)
+    ):
+        app.logger.warning("Google Routes API returned no usable route.")
+        return None
+    distance_meters = routes[0].get("distanceMeters")
+    if isinstance(distance_meters, bool) or not isinstance(distance_meters, int):
+        app.logger.warning("Google Routes API returned an invalid road distance.")
+        return None
+    return distance_meters if distance_meters >= 0 else None
+
+
+def calculate_road_distance(hospital, bank, bank_key):
+    origin = valid_coordinate_pair(
+        getattr(hospital, "latitude", None), getattr(hospital, "longitude", None)
+    )
+    bank_latitude = (
+        bank.get("latitude")
+        if isinstance(bank, dict)
+        else getattr(bank, "latitude", None)
+    )
+    bank_longitude = (
+        bank.get("longitude")
+        if isinstance(bank, dict)
+        else getattr(bank, "longitude", None)
+    )
+    destination = valid_coordinate_pair(
+        bank_latitude,
+        bank_longitude,
+    )
+    if not os.getenv("GOOGLE_MAPS_API_KEY", "").strip() and (
+        origin is None or destination is None
+    ):
+        app.logger.warning("GOOGLE_MAPS_API_KEY is not configured.")
+        return None
+    if origin is None:
+        origin = ensure_location_coordinates(hospital)
+    if destination is None:
+        destination = ensure_location_coordinates(bank)
+    if origin is None or destination is None:
+        app.logger.warning(
+            "Road distance unavailable: coordinates could not be resolved "
+            "(hospital_id=%s, bank=%s, hospital_coordinates=%s, "
+            "bank_coordinates=%s).",
+            getattr(hospital, "hospital_id", None),
+            bank_key,
+            "available" if origin is not None else "missing",
+            "available" if destination is not None else "missing",
+        )
+        return None
+
+    now = utc_now_naive()
+    cache = RoadDistanceCache.query.filter_by(
+        hospital_id=hospital.hospital_id,
+        bank_key=bank_key,
+    ).first()
+    if (
+        cache is not None
+        and valid_coordinate_pair(cache.origin_latitude, cache.origin_longitude) == origin
+        and valid_coordinate_pair(
+            cache.destination_latitude, cache.destination_longitude
+        )
+        == destination
+        and cache.expires_at > now
+    ):
+        return cache.distance_meters
+
+    distance_meters = google_route_distance_meters(origin, destination)
+    if distance_meters is None:
+        return None
+    if cache is None:
+        cache = RoadDistanceCache(
+            hospital_id=hospital.hospital_id,
+            bank_key=bank_key,
+        )
+        db.session.add(cache)
+    cache.origin_latitude = origin[0]
+    cache.origin_longitude = origin[1]
+    cache.destination_latitude = destination[0]
+    cache.destination_longitude = destination[1]
+    cache.distance_meters = distance_meters
+    cache.cached_at = now
+    cache.expires_at = now + timedelta(days=GOOGLE_DISTANCE_CACHE_DAYS)
+    db.session.flush()
+    return distance_meters
+
+
+def rank_blood_bank_candidates(candidates, hospital):
+    ranked = []
+    hospital_id = hospital.hospital_id if hospital is not None else None
+    if candidates and hospital_id is None:
+        app.logger.warning(
+            "Road distance unavailable: no hospital directory ID was selected."
+        )
+    for candidate in candidates:
+        bank = dict(candidate)
+        associated_id = bank.get("associated_hospital_id")
+        try:
+            associated_id = int(associated_id) if associated_id is not None else None
+        except (TypeError, ValueError):
+            associated_id = None
+        is_kmc_association = (
+            hospital is not None
+            and hospital.hospital_name == KMC_HOSPITAL_NAME
+            and associated_id in (None, hospital_id)
+            and (
+                bank.get("is_kmc_bank") is True
+                or bank.get("associated_hospital_name")
+                == KMC_ASSOCIATED_HOSPITAL_LABEL
+            )
+        )
+        is_associated = hospital_id is not None and associated_id == hospital_id
+        if is_kmc_association:
+            is_associated = True
+            bank["associated_hospital_name"] = KMC_ASSOCIATED_HOSPITAL_LABEL
+        elif is_associated:
+            bank["associated_hospital_name"] = hospital.hospital_name
+        else:
+            bank["associated_hospital_name"] = None
+
+        inside_hospital = (
+            is_associated and bank.get("inside_hospital_premises") is True
+        )
+        bank["inside_selected_hospital"] = inside_hospital
+        distance_meters = None
+        if not inside_hospital and hospital_id is not None:
+            distance_meters = calculate_road_distance(
+                hospital, bank, str(bank.get("bank_key") or "")
+            )
+        bank["distance_km"] = (
+            round(distance_meters / 1000, 1)
+            if distance_meters is not None
+            else None
+        )
+        bank["_distance_meters"] = distance_meters
+        ranked.append(bank)
+
+    ranked.sort(
+        key=lambda bank: (
+            0 if bank["inside_selected_hospital"] else 1,
+            bank["_distance_meters"] is None,
+            bank["_distance_meters"]
+            if bank["_distance_meters"] is not None
+            else math.inf,
+            str(bank.get("name") or "").casefold(),
+        )
+    )
+    return [
+        {
+            key: value
+            for key, value in bank.items()
+            if key
+            not in {
+                "bank_key",
+                "latitude",
+                "longitude",
+                "associated_hospital_id",
+                "inside_hospital_premises",
+                "is_kmc_bank",
+                "_distance_meters",
+            }
+        }
+        for bank in ranked
+    ]
+
+
 def blood_bank_candidates_for_request(blood_group, city, required_units):
     city_variants = city_name_variants(city)
     rows = (
@@ -4857,6 +5413,27 @@ def blood_bank_candidates_for_request(blood_group, city, required_units):
                 if normalized_email(stock.blood_bank.email) == KMC_BLOOD_BANK_EMAIL
                 else None
             ),
+<<<<<<< HEAD
+=======
+            "bank_key": "bloodbank:"
+            + str(
+                getattr(stock.blood_bank, "blood_bank_id", None)
+                or hashlib.sha256(
+                    str(getattr(stock.blood_bank, "email", "unknown"))
+                    .casefold()
+                    .encode("utf-8")
+                ).hexdigest()
+            ),
+            "latitude": getattr(stock.blood_bank, "latitude", None),
+            "longitude": getattr(stock.blood_bank, "longitude", None),
+            "associated_hospital_id": getattr(
+                stock.blood_bank, "associated_hospital_id", None
+            ),
+            "inside_hospital_premises": bool(
+                getattr(stock.blood_bank, "inside_hospital_premises", False)
+            ),
+            "is_kmc_bank": stock.blood_bank.email == KMC_BLOOD_BANK_EMAIL,
+>>>>>>> feature-branch
             "_dedupe_key": (
                 "kmc"
                 if normalized_email(stock.blood_bank.email) == KMC_BLOOD_BANK_EMAIL
@@ -5056,6 +5633,17 @@ def lifelink_blood_bank_candidates(blood_group, city, required_units):
             lifelink_bank_id == KMC_BLOOD_BANK_LIFELINK_ID
             or lifelink_bank_email == KMC_BLOOD_BANK_EMAIL
         )
+        lifelink_identity = lifelink_bank_id or "|".join(
+            (base_url.casefold(), name.casefold(), city.casefold())
+        )
+        profile_inside_value = next(
+            (
+                source["inside_hospital_premises"]
+                for source in (profile, summary)
+                if isinstance(source.get("inside_hospital_premises"), bool)
+            ),
+            None,
+        )
         matches.append(
             {
                 "name": name,
@@ -5071,6 +5659,25 @@ def lifelink_blood_bank_candidates(blood_group, city, required_units):
                 "stock_is_recent": True,
                 "availability_confirmed": False,
                 "associated_hospital_name": KMC_ASSOCIATED_HOSPITAL_LABEL if is_kmc else None,
+<<<<<<< HEAD
+=======
+                "bank_key": "lifelink:"
+                + hashlib.sha256(
+                    lifelink_identity.casefold().encode("utf-8")
+                ).hexdigest(),
+                "latitude": profile_value("latitude", "lat") or None,
+                "longitude": profile_value("longitude", "lng", "lon") or None,
+                "associated_hospital_id": profile_value(
+                    "associated_hospital_id"
+                )
+                or None,
+                "inside_hospital_premises": (
+                    profile_inside_value
+                    if profile_inside_value is not None
+                    else is_kmc and KMC_BLOOD_BANK_INSIDE_PREMISES
+                ),
+                "is_kmc_bank": is_kmc,
+>>>>>>> feature-branch
                 "_dedupe_key": (
                     "kmc"
                     if is_kmc
@@ -5107,6 +5714,9 @@ def add_blood_bank():
 
     if not all((name, address, city, contact, email)):
         return jsonify(message="Name, address, city, contact and email are required."), 400
+    location_fields, error = validated_blood_bank_location(data)
+    if error:
+        return jsonify(message=error), 400
     if BloodBank.query.filter_by(email=email).first():
         return jsonify(message="A blood bank with this email already exists."), 409
 
@@ -5118,6 +5728,7 @@ def add_blood_bank():
         contact_number=contact,
         email=email,
         status="active",
+        **location_fields,
     )
     for group in ("A+", "A-", "B+", "B-", "O+", "O-", "AB+", "AB-"):
         bank.stocks.append(BloodBankStock(blood_group=group, available_units=0))
@@ -5161,6 +5772,9 @@ def update_blood_bank_stock(stock_id):
     if units < 0:
         return jsonify(message="Units must be a non-negative number."), 400
     stock.available_units = units
+    location_fields, error = validated_blood_bank_location(data, bank)
+    if error:
+        return jsonify(message=error), 400
 
     for key, attribute in (
         ("name", "blood_bank_name"),
@@ -5172,6 +5786,8 @@ def update_blood_bank_stock(stock_id):
             setattr(bank, attribute, str(data[key]).strip())
     if email is not None:
         bank.email = email
+    for field, value in location_fields.items():
+        setattr(bank, field, value)
     try:
         db.session.commit()
     except SQLAlchemyError:

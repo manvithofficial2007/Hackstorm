@@ -3019,7 +3019,6 @@ def create_blood_request():
         email_challenge.consumed_at = now
         db.session.add(record)
         db.session.flush()
-<<<<<<< HEAD
         is_kmc_hospital_selected = (
             selected_hospital is not None
             and selected_hospital.hospital_name == KMC_HOSPITAL_NAME
@@ -3044,8 +3043,6 @@ def create_blood_request():
             bank_matches.sort(
                 key=lambda b: 0 if b.get("associated_hospital_name") else 1
             )
-=======
->>>>>>> feature-branch
         # Persist which path fulfilled this request so the tracking page can
         # hide Raise / Cancel when a blood bank already had stock.
         record.fulfillment_path = "blood_bank" if bank_matches else "donors"
@@ -5413,8 +5410,6 @@ def blood_bank_candidates_for_request(blood_group, city, required_units):
                 if normalized_email(stock.blood_bank.email) == KMC_BLOOD_BANK_EMAIL
                 else None
             ),
-<<<<<<< HEAD
-=======
             "bank_key": "bloodbank:"
             + str(
                 getattr(stock.blood_bank, "blood_bank_id", None)
@@ -5433,7 +5428,6 @@ def blood_bank_candidates_for_request(blood_group, city, required_units):
                 getattr(stock.blood_bank, "inside_hospital_premises", False)
             ),
             "is_kmc_bank": stock.blood_bank.email == KMC_BLOOD_BANK_EMAIL,
->>>>>>> feature-branch
             "_dedupe_key": (
                 "kmc"
                 if normalized_email(stock.blood_bank.email) == KMC_BLOOD_BANK_EMAIL
@@ -5659,8 +5653,6 @@ def lifelink_blood_bank_candidates(blood_group, city, required_units):
                 "stock_is_recent": True,
                 "availability_confirmed": False,
                 "associated_hospital_name": KMC_ASSOCIATED_HOSPITAL_LABEL if is_kmc else None,
-<<<<<<< HEAD
-=======
                 "bank_key": "lifelink:"
                 + hashlib.sha256(
                     lifelink_identity.casefold().encode("utf-8")
@@ -5677,7 +5669,6 @@ def lifelink_blood_bank_candidates(blood_group, city, required_units):
                     else is_kmc and KMC_BLOOD_BANK_INSIDE_PREMISES
                 ),
                 "is_kmc_bank": is_kmc,
->>>>>>> feature-branch
                 "_dedupe_key": (
                     "kmc"
                     if is_kmc

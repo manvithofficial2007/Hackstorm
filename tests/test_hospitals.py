@@ -37,27 +37,15 @@ class HospitalDirectoryTests(unittest.TestCase):
             website=None,
             latitude=12.87,
             longitude=74.84,
-            source="OpenStreetMap",
+            source="csv_lifelink",
             last_synced_at=None,
         )
         query = MagicMock()
         query.filter.return_value.order_by.return_value.all.return_value = [hospital]
-        sync_state = SimpleNamespace(
-            city="Mangaluru",
-            status="succeeded",
-            last_attempt_at=None,
-            last_synced_at=None,
-            last_error=None,
-            total_discovered=1,
-            new_hospitals=1,
-            updated_records=0,
-            duplicates_skipped=0,
-        )
         with (
             blood_bridge.app.app_context(),
             patch.object(blood_bridge.Hospital, "query", query),
-            patch("hospital_sync.trigger_hospital_sync", return_value=True),
-            patch("hospital_sync.get_sync_state", return_value=sync_state),
+            patch("hospital_sync.trigger_hospital_sync") as trigger_sync,
         ):
             response = self.client.get("/api/hospitals?city=Mangaluru")
 
@@ -69,6 +57,13 @@ class HospitalDirectoryTests(unittest.TestCase):
             "Mangaluru General Hospital",
         )
         query.filter.assert_called_once()
+        compiled_filters = " ".join(
+            str(condition.compile(compile_kwargs={"literal_binds": True}))
+            for condition in query.filter.call_args.args
+        )
+        self.assertIn("hospitals.source = 'csv_lifelink'", compiled_filters)
+        self.assertEqual(response.json["sync"], {"city": "Mangaluru", "status": "ok"})
+        trigger_sync.assert_not_called()
 
     def test_city_directory_exposes_only_four_supported_cities(self):
         response = self.client.get("/api/cities")
@@ -91,32 +86,6 @@ class HospitalDirectoryTests(unittest.TestCase):
         # still return 400 (not 200 with a "coming_soon" sync state).
         response = self.client.get("/api/hospitals?city=UnknownCity")
         self.assertEqual(response.status_code, 400)
-
-    def test_first_mangaluru_directory_access_triggers_background_sync(self):
-        query = MagicMock()
-        query.filter.return_value.order_by.return_value.all.return_value = []
-        sync_state = SimpleNamespace(
-            city="Mangaluru",
-            status="syncing",
-            last_attempt_at=utc_now(),
-            last_synced_at=None,
-            last_error=None,
-            total_discovered=0,
-            new_hospitals=0,
-            updated_records=0,
-            duplicates_skipped=0,
-        )
-        with (
-            blood_bridge.app.app_context(),
-            patch.object(blood_bridge.Hospital, "query", query),
-            patch("hospital_sync.trigger_hospital_sync", return_value=True) as trigger,
-            patch("hospital_sync.get_sync_state", return_value=sync_state),
-        ):
-            response = self.client.get("/api/hospitals?city=Mangalore")
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json["sync"]["status"], "syncing")
-        trigger.assert_called_once_with()
 
     def test_hospital_management_requires_existing_admin_authentication(self):
         response = self.client.get("/api/admin/hospitals")

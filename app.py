@@ -3474,12 +3474,12 @@ def public_hospitals():
     city_variants = HOSPITAL_CITY_VARIANTS.get(city, [city])
 
     try:
-        # Only return hospitals that are verified and active.  All hospitals
-        # imported through the trusted CSV/OSM pipeline are auto-marked
-        # verified+active on import, so no secondary fallback is needed.
+        # The public picker uses the curated CSV directory; OSM records remain
+        # available only through the explicit admin sync workflow.
         hospitals = (
             Hospital.query.filter(
                 Hospital.city.in_(city_variants),
+                Hospital.source == "csv_lifelink",
                 Hospital.verified.is_(True),
                 Hospital.is_active.is_(True),
                 Hospital.review_status == "verified",
@@ -3488,21 +3488,6 @@ def public_hospitals():
             .all()
         )
 
-        # Try to get sync state for Mangaluru; for other cities it may not exist.
-        try:
-            from hospital_sync import (
-                HospitalImportError,
-                get_sync_state,
-                serialize_sync_state,
-                trigger_hospital_sync,
-            )
-            if city == "Mangaluru":
-                trigger_hospital_sync()
-            sync_state = get_sync_state()
-            sync_info = serialize_sync_state(sync_state)
-        except Exception:
-            sync_info = {"city": city, "status": "ok"}
-
     except SQLAlchemyError:
         db.session.rollback()
         app.logger.exception("Could not load public hospital directory")
@@ -3510,7 +3495,7 @@ def public_hospitals():
 
     return jsonify(
         hospitals=[serialize_hospital(hospital) for hospital in hospitals],
-        sync=sync_info,
+        sync={"city": city, "status": "ok"},
     )
 
 

@@ -329,6 +329,16 @@ class GuestBloodRequestTests(unittest.TestCase):
                 "app.lifelink_blood_bank_candidates",
                 return_value=[lifelink_match],
             ),
+            patch(
+                "app.rank_blood_bank_candidates",
+                side_effect=lambda candidates, _hospital: [
+                    {
+                        **candidates[0],
+                        "distance_km": 2.5,
+                        "inside_selected_hospital": False,
+                    }
+                ],
+            ) as rank_candidates,
             patch("app.notify_eligible_donors") as notify_donors,
             patch.object(blood_bridge.db.session, "add", side_effect=added.append),
             patch.object(blood_bridge.db.session, "execute", return_value=execute_result),
@@ -343,10 +353,11 @@ class GuestBloodRequestTests(unittest.TestCase):
             response.json["blood_bank_matches"][0]["name"],
             lifelink_match["name"],
         )
-        self.assertIsNone(response.json["blood_bank_matches"][0]["distance_km"])
+        self.assertEqual(response.json["blood_bank_matches"][0]["distance_km"], 2.5)
         self.assertFalse(
             response.json["blood_bank_matches"][0]["inside_selected_hospital"]
         )
+        rank_candidates.assert_called_once()
         self.assertEqual(response.json["donor_notifications"], 0)
         notify_donors.assert_not_called()
 

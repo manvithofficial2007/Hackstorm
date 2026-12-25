@@ -3023,15 +3023,6 @@ def create_blood_request():
             selected_hospital is not None
             and selected_hospital.hospital_name == KMC_HOSPITAL_NAME
         )
-        bank_matches = [
-            bank
-            for bank in blood_bank_candidates_for_request(
-                blood_group, city, units
-            )
-            if bank.get("stock_is_recent")
-        ]
-        bank_matches.extend(lifelink_matches)
-        bank_matches = deduplicate_blood_bank_candidates(bank_matches)
         # Strip the associated_hospital_name badge from every result when the
         # patient did NOT select KMC Hospital — the badge must only appear for
         # KMC Hospital selections.
